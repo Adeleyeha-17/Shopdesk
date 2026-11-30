@@ -654,7 +654,8 @@ export async function payoutFor(sql, api, shop, via) {
   let made;
   try {
     const code = await bankCode(api, shop.bank, via);
-    if (!code || !/^\d{10}$/.test(shop.account_number || '')) throw say(NOT_YET);
+    if (!code) throw Object.assign(say(NOT_YET), { detail: NAMES[via] + ' has no bank called ' + shop.bank });
+    if (!/^\d{10}$/.test(shop.account_number || '')) throw say(NOT_YET);
     const owner = (await sql`select u.email, s.whatsapp from public.shops s left join auth.users u on u.id = s.owner_id where s.id = ${shop.id}::uuid`)[0] || {};
     if (via === 'monnify') {
       const d = await api.monnify('/api/v1/sub-accounts', [
@@ -671,7 +672,7 @@ export async function payoutFor(sql, api, shop, via) {
   } catch (e) {
     if (e instanceof Say) throw e;
     console.error(via + ' payout account: ' + e.message);
-    throw say(NOT_YET);
+    throw Object.assign(say(NOT_YET), { detail: 'payout account: ' + String(e.body?.message || e.message).slice(0, 150) });
   }
   if (!made) throw say(NOT_YET);
   await sql`insert into public.shop_payouts (shop_id, provider, code, for_account) values (${shop.id}::uuid, ${via}, ${made}, ${want})
@@ -792,8 +793,12 @@ export async function startPayment(sql, api, r, back, ref, via = 'paystack') {
     await sql`update public.online_payments set split = ${!!s.split} where reference = ${ref}`;
     return { url: s.url, reference: ref };
   } catch (e) {
+    // kept in your Log, so you can see why a gateway was skipped
+    const why = String(e.detail || e.body?.message || e.message || e).slice(0, 200);
+    console.error(via + ' start: ' + why);
+    await sql`insert into public.audit_log (actor, action, shop_id, detail) values (null, 'pay_start_failed', ${r.shop.id}::uuid,
+      ${NAMES[via] + ' could not start a payment for order #' + r.order_id + ': ' + why})`.catch(() => {});
     if (e instanceof Say) throw e;
-    console.error(via + ' start: ' + e.message);
     throw say(`Paying with ${NAMES[via]} isn’t working right now. Try another way to pay.`);
   }
 }
@@ -904,8 +909,9 @@ async function gatewaysFor(sql, api, where, missing) {
     cross join public.settings st where ${where} and st.id = 1`)[0];
   if (!t) throw say(missing);
   const picked = GATEWAYS.filter((g) => (t.pay_gateways || ['paystack']).includes(g));
-  // a test shop can use every gateway, but the ones Admin has switched on come first
-  const on = t.pay_test ? [...picked, ...GATEWAYS.filter((g) => !picked.includes(g))] : picked;
+  // a test shop uses the ones Admin has switched on; only when none of those has keys, any that does
+  const usable = (g) => api.modeOf(g);
+  const on = t.pay_test && !picked.some(usable) ? GATEWAYS : picked;
   const ways = on.filter((g) => api.modeOf(g) && (!api.testMode(g) || t.pay_test));
   if (!ways.length) throw say('Paying online isn’t on yet. Pay by transfer for now.');
   return ways;
