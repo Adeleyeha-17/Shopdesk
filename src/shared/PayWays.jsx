@@ -1,4 +1,4 @@
-// How the customer pays: from their bank app or by card, or straight to the shop's account. Customers never pick a
+// How the customer pays: by bank transfer or card, or directly to the shop's account. Customers never pick a
 // payment company: ShopDesk starts the payment with the first one Admin has on (Paystack, Monnify, Flutterwave) and moves
 // to the next if one is down. No fee lines anywhere: the pay button shows the one total.
 import React from 'react';
@@ -11,9 +11,9 @@ export const WAYS = {
 };
 
 export const HOW = {
-  bank: { name: 'My bank app', what: 'Transfer to a one-time account · confirmed instantly' },
+  bank: { name: 'Bank transfer', what: 'Pay into a one-time account · confirmed automatically' },
   card: { name: 'Card', what: 'Visa, Mastercard or Verve' },
-  shop: { name: 'Straight to the shop', what: 'To the shop’s account · the shop confirms' },
+  shop: { name: 'Direct to shop', what: 'Transfer to the shop’s account · the shop confirms manually' },
 };
 export const howsFor = (onlineOnly) => (onlineOnly ? ['bank', 'card'] : ['bank', 'card', 'shop']);
 

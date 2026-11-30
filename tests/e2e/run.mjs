@@ -147,7 +147,7 @@ await step('the customer pays online only: one short service fee line, no totals
   await pause(500);
   // paid online only: bank app or card, never straight to the shop
   const ways = await p.locator('.pay-ways .choice strong').allInnerTexts();
-  expect(ways.join() === 'My bank app,Card', 'the ways to pay are ' + ways.join());
+  expect(ways.join() === 'Bank transfer,Card', 'the ways to pay are ' + ways.join());
   await p.locator('.pay-ways .choice:has-text("Card")').click();
   expect(/^Pay ₦[\d,]+$/.test(await p.locator('.pay-online > button.btn').innerText()), 'the pay button is not one total');
   await p.locator('.pay-online > button.btn').click();
@@ -333,7 +333,7 @@ await step('the customer sees the total and says they have paid', async () => {
   await as('Customer');
   await tab('Orders').click();
   await p.locator(`a:has-text("${code}")`).click();
-  await p.locator('.pay-ways .choice:has-text("Straight to the shop")').click();
+  await p.locator('.pay-ways .choice:has-text("Direct to shop")').click();
   await see('Account number');
   await p.locator('button:has-text("sent the money")').click();
   await see('The shop is told');
@@ -935,10 +935,10 @@ await step('the customer asks someone to pay: the pay link shows the items and a
   expect((await p.locator('input[type="email"]').count()) === 0, 'the pay link asks for an email');
   expect((await p.locator('.pay-ways .choice[aria-checked="true"] strong').innerText()) === 'Card', 'the way used last is not picked');
   expect((await p.locator('text=Account number').count()) === 0, 'the shop account shows while paying online');
-  await p.locator('.pay-ways .choice:has-text("Straight to the shop")').click();
+  await p.locator('.pay-ways .choice:has-text("Direct to shop")').click();
   await p.locator('text=Account number').waitFor();
   expect((await p.locator('.pl-pay > button.btn').count()) === 0, 'the online pay button still shows');
-  await p.locator('.pay-ways .choice:has-text("My bank app")').click();
+  await p.locator('.pay-ways .choice:has-text("Bank transfer")').click();
   await p.locator('.pl-pay > button.btn').click();
   expect((await p.locator('.demo-paystack .dp-ways').innerText()).trim() === 'Transfer', 'the bank app does not open on transfer');
   await p.locator('.demo-paystack .dp-pay').click();
@@ -954,9 +954,9 @@ await step('paying for yourself: checkout asks how; a pick-up paid from a bank a
   await see('How will you pay?');
   await p.locator('button[role="radio"]:has-text("pick it up")').click();
   const num = async () => Number((await p.locator('.co-bar-total strong').innerText()).replace(/\D/g, ''));
-  await p.locator('.choice:has-text("Straight to the shop")').click();
+  await p.locator('.choice:has-text("Direct to shop")').click();
   const toShop = await num();
-  await p.locator('.choice:has-text("My bank app")').click();
+  await p.locator('.choice:has-text("Bank transfer")').click();
   const online = await num();
   expect(online > toShop, 'the online total has nothing added');
   expect(!/service fee|card fee/i.test(await text()), 'a fee line shows at checkout');
