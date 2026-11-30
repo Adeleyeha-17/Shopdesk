@@ -10,6 +10,8 @@ const OFF = { online: false, delivery: false };
 const switches = new Map();
 export function moneySwitches(shop) {
   const key = shop || '';
+  // the signed-in person's own answer too, so their shop pages have it at once (one small call, once per page load)
+  if (shop) moneySwitches();
   if (!switches.has(key))
     switches.set(
       key,
