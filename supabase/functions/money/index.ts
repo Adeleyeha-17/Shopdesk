@@ -156,8 +156,8 @@ export function makeApi(env, fetcher) {
   };
 
   // Fez: every call carries the organisation's secret key (FEZ_SECRET_KEY, from Developers > Manage API Key on the Fez
-  // business portal, which is live). Without it, an API user's ID and password (FEZ_USER_ID, FEZ_PASSWORD) sign in for a token
-  // and the secret key that comes with it, on Fez's test system. FEZ_BASE_URL overrides the address.
+  // business portal) and, when FEZ_USER_ID and FEZ_PASSWORD are set, a sign-in token from them. With only the user ID and
+  // password it is Fez's test system. FEZ_BASE_URL overrides the address.
   const fezBase = () => (get('FEZ_BASE_URL') || (get('FEZ_SECRET_KEY') ? FEZ_LIVE : FEZ_TEST)).replace(/\/+$/, '');
   let fzToken = '', fzSecret = '', fzUntil = 0;
   async function fez(path, body, method) {
@@ -165,7 +165,8 @@ export function makeApi(env, fetcher) {
     if (!key && (!user || !password)) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
     let r, j;
     try {
-      if (key) fzSecret = key;
+      // Fez wants both a sign-in token (user ID and password) and the organisation's secret key on every call
+      if (!user || !password) fzSecret = key;
       else if (!fzToken || Date.now() > fzUntil) {
         r = await fetcher(fezBase() + '/user/authenticate', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: user, password }),
@@ -174,13 +175,13 @@ export function makeApi(env, fetcher) {
         const t = j?.authDetails?.authToken;
         if (!r.ok || !t) throw Object.assign(new Error('fez sign-in: ' + (j.description || r.status)), { http: r.status });
         fzToken = t;
-        fzSecret = j?.orgDetails?.['secret-key'] || j?.orgDetails?.secret_key || '';
+        fzSecret = j?.orgDetails?.['secret-key'] || j?.orgDetails?.secret_key || key || '';
         const until = Date.parse(j?.authDetails?.expireToken || '');
         fzUntil = Number.isNaN(until) ? Date.now() + 30 * 60000 : Math.min(until - 60000, Date.now() + 12 * 3600000);
       }
       r = await fetcher(fezBase() + path, {
         method: method || (body ? 'POST' : 'GET'),
-        headers: { ...(fzToken && !key ? { Authorization: 'Bearer ' + fzToken } : {}), 'secret-key': fzSecret, 'Content-Type': 'application/json' },
+        headers: { ...(fzToken ? { Authorization: 'Bearer ' + fzToken } : {}), 'secret-key': fzSecret, 'Content-Type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
       });
       j = await r.json().catch(() => ({}));
@@ -1024,7 +1025,8 @@ const ACTIONS = {
         fezHookSet = true;
         out.fez.hook = true;
       } catch (e) {
-        out.fez.error = 'Couldn’t connect to Fez: ' + (e instanceof Say ? e.message : 'check the Fez secret key.');
+        console.error('fez status: ' + (e.http || '') + ' ' + e.message);
+        out.fez.error = 'Couldn’t connect to Fez: ' + (e instanceof Say ? e.message : e.message || 'check the Fez keys.');
       }
     }
     if (sk) {
