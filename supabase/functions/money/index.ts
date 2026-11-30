@@ -590,14 +590,22 @@ export const likelyBanks = (num) => [
 ];
 
 // Looks the account up at each bank; returns the ones where it exists, with the account name.
-export async function findAccount(api, num, banks) {
+// The gateway that looks up account names: the first one with live keys (test keys can't look up real accounts).
+export const lookupVia = (api) =>
+  ['paystack', 'flutterwave', 'monnify'].find((g) => api.modeOf(g) === 'live' && (g !== 'monnify' || (api.get('MONNIFY_SECRET_KEY') && api.get('MONNIFY_CONTRACT_CODE')))) || null;
+
+export async function findAccount(api, num, banks, via = lookupVia(api) || 'paystack') {
   const found = await Promise.all(
     banks.map(async (b) => {
       try {
-        const code = await bankCode(api, b);
+        const code = await bankCode(api, b, via);
         if (!code) return null;
-        const d = await api.paystack('/bank/resolve?account_number=' + num + '&bank_code=' + encodeURIComponent(code));
-        return d && d.account_name ? { bank: b, account_name: String(d.account_name).trim().slice(0, 60) } : null;
+        const d =
+          via === 'flutterwave' ? await api.flutterwave('/accounts/resolve', { account_number: num, account_bank: code })
+          : via === 'monnify' ? await api.monnify('/api/v1/disbursements/account/validate?accountNumber=' + num + '&bankCode=' + encodeURIComponent(code))
+          : await api.paystack('/bank/resolve?account_number=' + num + '&bank_code=' + encodeURIComponent(code));
+        const name = d && (d.account_name || d.accountName);
+        return name ? { bank: b, account_name: String(name).trim().slice(0, 60) } : null;
       } catch (e) {
         return null;
       }
@@ -606,7 +614,7 @@ export async function findAccount(api, num, banks) {
   return found.filter(Boolean);
 }
 
-// At most 20 account checks per person every 10 minutes (each check asks Paystack a few times).
+// At most 20 account checks per person every 10 minutes (each check asks the gateway a few times).
 const checks = new Map();
 function allowCheck(uid) {
   const now = Date.now();
@@ -936,7 +944,7 @@ const ACTIONS = {
   // The shop typed its account number: which bank is it, and whose name is on it. bank: the one the shop picked, if any.
   async bank({ api, uid, body }) {
     if (!uid) throw say('Sign in again.');
-    if (!api.get('PAYSTACK_SECRET_KEY') || api.testKey()) return { available: false };
+    if (!lookupVia(api)) return { available: false };
     const num = String(body.account_number || '').replace(/\D/g, '');
     if (!/^\d{10}$/.test(num)) throw say('Enter the 10-digit account number.');
     if (!allowCheck(uid)) throw say('Too many checks. Try again in a few minutes.');

@@ -86,6 +86,8 @@ async function fakeFetch(url, init = {}) {
   if (u.host === 'api.flutterwave.com') {
     if (u.pathname === '/v3/banks/NG') return reply([{ code: '999992', name: 'OPay' }, { code: '50211', name: 'Kuda Bank' }]);
     if (u.pathname === '/v3/subaccounts') return reply({ id: 9530, subaccount_id: 'RS_1' });
+    if (u.pathname === '/v3/accounts/resolve') return body.account_number === '2012345678' && body.account_bank === '50211'
+      ? reply({ account_number: body.account_number, account_name: 'ADA OKAFOR' }) : reply(null, 400, { message: 'Sorry, that account number is invalid' });
     if (u.pathname === '/v3/payments') return reply({ link: 'https://checkout.flutterwave.com/v3/hosted/pay/abc' });
     if (u.pathname === '/v3/transactions/verify_by_reference') return reply({ status: gw.flutterwave ? 'successful' : 'pending', amount: gw.flutterwave || 0, currency: 'NGN' });
   }
@@ -229,7 +231,14 @@ check('Admin sees live or test mode and the wallet', r.paystack?.mode === 'live'
 
 ENV.PAYSTACK_SECRET_KEY = '';
 r = await post({ action: 'bank', account_number: '2012345678' }, 'shop');
-check('without a Paystack key the check is simply off', r.available === false, r);
+check('without a live gateway key the check is simply off', r.available === false, r);
+ENV.FLW_SECRET_KEY = 'FLWSECK-live-1';
+r = await post({ action: 'bank', account_number: '2012345678' }, 'shop');
+check('with Paystack not live, Flutterwave finds the bank and the name on the account', r.available && r.matches.length === 1 && r.matches[0].bank === 'Kuda' && r.matches[0].account_name === 'ADA OKAFOR', r);
+ENV.FLW_SECRET_KEY = 'FLWSECK_TEST-1';
+r = await post({ action: 'bank', account_number: '2012345678' }, 'shop');
+check('Flutterwave test keys can’t look up real accounts, so the check is off', r.available === false, r);
+ENV.FLW_SECRET_KEY = '';
 ENV.SHIPBUBBLE_API_KEY = '';
 r = await post({ action: 'quote', order: ord.id }, 'shop');
 check('a database check message comes through as it is', /locked once paid/.test(r.error || ''), r);

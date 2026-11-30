@@ -55,9 +55,10 @@ const slugTyping = (s) =>
     .slice(0, 30);
 const cleanSlug = (s) => String(s || '').replace(/-+$/, '');
 
-// Once the account number has 10 digits, ShopDesk finds which bank it is at and the name on it (through Paystack) and fills
+// Once the account number has 10 digits, ShopDesk finds which bank it is at and the name on it (through whichever payment
+// company has live keys: Paystack, Flutterwave or Monnify) and fills
 // them in. If the shop picks its bank itself, only that bank is checked. The number a shop already saved isn't checked again
-// until it changes. Quiet when the check isn't available (no Paystack key yet, or offline).
+// until it changes. Quiet when the check isn't available (no live keys yet, or offline).
 function useAccountCheck(v, set) {
   const [c, setC] = useState({ state: 'idle' });
   const picked = useRef(false);
