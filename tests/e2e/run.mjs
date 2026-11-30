@@ -147,11 +147,11 @@ await step('the customer pays online only: one short service fee line, no totals
   await pause(500);
   // paid online only: bank app or card, never straight to the shop
   const ways = await p.locator('.pay-ways .choice strong').allInnerTexts();
-  expect(ways.join() === 'My bank app,Card or USSD', 'the ways to pay are ' + ways.join());
-  await p.locator('.pay-ways .choice:has-text("Card or USSD")').click();
+  expect(ways.join() === 'My bank app,Card', 'the ways to pay are ' + ways.join());
+  await p.locator('.pay-ways .choice:has-text("Card")').click();
   expect(/^Pay ₦[\d,]+$/.test(await p.locator('.pay-online > button.btn').innerText()), 'the pay button is not one total');
   await p.locator('.pay-online > button.btn').click();
-  expect((await p.locator('.demo-paystack .dp-ways').innerText()).replace(/\s+/g, ' ').trim() === 'Card USSD', 'card does not open on card and USSD');
+  expect((await p.locator('.demo-paystack .dp-ways').innerText()).replace(/\s+/g, ' ').trim() === 'Card', 'card does not open on card only');
   await p.locator('.demo-paystack .dp-pay').click();
   await p.locator('.paid-done h2:text-is("Payment successful")').waitFor();
   await p.locator('.paid-done button:has-text("View order")').click();
@@ -933,7 +933,7 @@ await step('the customer asks someone to pay: the pay link shows the items and a
   const page = await text();
   expect(!page.includes(pay.phone) && !page.includes(pay.name), 'the pay link shows the customer details');
   expect((await p.locator('input[type="email"]').count()) === 0, 'the pay link asks for an email');
-  expect((await p.locator('.pay-ways .choice[aria-checked="true"] strong').innerText()) === 'Card or USSD', 'the way used last is not picked');
+  expect((await p.locator('.pay-ways .choice[aria-checked="true"] strong').innerText()) === 'Card', 'the way used last is not picked');
   expect((await p.locator('text=Account number').count()) === 0, 'the shop account shows while paying online');
   await p.locator('.pay-ways .choice:has-text("Straight to the shop")').click();
   await p.locator('text=Account number').waitFor();

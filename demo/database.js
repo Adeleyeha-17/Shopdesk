@@ -1255,7 +1255,7 @@ function demoPaystack(ref, done) {
     <button class="btn dp-pay"></button><button class="btn ghost dp-cancel">Cancel</button>
     <p class="note dp-note"></p></div>`;
   const gw = GATEWAY[p.via] || 'Paystack';
-  const ways = p.how === 'bank' ? ['Transfer'] : p.how === 'card' ? ['Card', 'USSD'] : ['Card', 'Transfer', 'USSD'];
+  const ways = p.how === 'bank' ? ['Transfer'] : p.how === 'card' ? ['Card'] : ['Card', 'Transfer', 'USSD'];
   wrap.querySelector('.dp-ways').innerHTML = ways.map((w, i) => `<span${i ? '' : ' class="on"'}>${w}</span>`).join('');
   wrap.querySelector('.dp-brand').textContent = gw.toLowerCase();
   wrap.querySelector('.dp-note').textContent = `In the real app this is ${gw}'s own page. Nothing is charged in the demo.`;

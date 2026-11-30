@@ -7,7 +7,7 @@ import { useMoneySwitches } from '../lib/moneyApi.js';
 import { errText } from '../lib/helpers.js';
 
 const SOON = {
-  pay_online: ['Customers pay online', 'Card, transfer or USSD. The money goes to your account.'],
+  pay_online: ['Customers pay online', 'Card or bank transfer. The money goes to your account.'],
   delivery: ['ShopDesk Delivery', 'We book a courier to your door. You just pack.'],
 };
 

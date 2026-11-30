@@ -355,7 +355,7 @@ const t7 = await newOrder();
 r = await post({ action: 'pay', token: t7, how: 'card' }, 'cust');
 const mCard = calls.filter((c) => c.url.endsWith('/init-transaction')).pop()?.body;
 row = (await sql`select provider from online_payments where reference = ${mCard.paymentReference}`)[0];
-check('when Paystack is down, the payment moves to Monnify by itself, card and USSD only', r.url && mCard.paymentReference === r.reference && mCard.paymentMethods.join() === 'CARD,USSD' && row.provider === 'monnify', { r, mCard, row });
+check('when Paystack is down, the payment moves to Monnify by itself, card only', r.url && mCard.paymentReference === r.reference && mCard.paymentMethods.join() === 'CARD' && row.provider === 'monnify', { r, mCard, row });
 await asAdmin({ pay_gateways: ['paystack'] });
 await sql`update orders set status = 'cancelled' where public_token = ${t7}::uuid`;
 const t7b = await newOrder();

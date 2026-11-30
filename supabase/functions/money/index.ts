@@ -706,7 +706,7 @@ const GATE = {
         ...(sub && { subaccount: sub, bearer: fee > 0 || (r.delivery_part > 0 && r.fee_by === 'shopdesk') ? 'account' : 'subaccount' }),
         callback_url: SITE + back,
         ...(r.how === 'bank' && { channels: ['bank_transfer'] }),
-        ...(r.how === 'card' && { channels: ['card', 'ussd'] }),
+        ...(r.how === 'card' && { channels: ['card'] }),
         metadata: { order_id: r.order_id, shop: r.shop.slug, delivery_part: r.delivery_part, card_fee: fee, shopdesk_fee: service, cancel_action: SITE + back },
       };
       if (sub && ours > 0) body.transaction_charge = ours * 100;
@@ -734,7 +734,7 @@ const GATE = {
         currencyCode: 'NGN',
         contractCode: api.get('MONNIFY_CONTRACT_CODE'),
         redirectUrl: SITE + back,
-        paymentMethods: r.how === 'bank' ? ['ACCOUNT_TRANSFER'] : r.how === 'card' ? ['CARD', 'USSD'] : ['CARD', 'ACCOUNT_TRANSFER', 'USSD'],
+        paymentMethods: r.how === 'bank' ? ['ACCOUNT_TRANSFER'] : r.how === 'card' ? ['CARD'] : ['CARD', 'ACCOUNT_TRANSFER', 'USSD'],
         metaData: { order_id: String(r.order_id), shop: r.shop.slug },
         // the shop gets exactly its share and pays none of Monnify's fee
         ...(sub && { incomeSplitConfig: [{ subAccountCode: sub, splitAmount: shopShare, feePercentage: 0, feeBearer: false }] }),
@@ -765,7 +765,7 @@ const GATE = {
         redirect_url: SITE + back,
         customer: { email: r.email },
         customizations: { title: r.shop.name },
-        ...(r.how && { payment_options: r.how === 'bank' ? 'banktransfer' : 'card,ussd' }),
+        ...(r.how && { payment_options: r.how === 'bank' ? 'banktransfer' : 'card' }),
         meta: { order_id: r.order_id, shop: r.shop.slug },
         // flat_subaccount: the shop gets exactly its share; Flutterwave's fee comes out of ShopDesk's part
         ...(sub && { subaccounts: [{ id: sub, transaction_charge_type: 'flat_subaccount', transaction_charge: shopShare }] }),
@@ -804,7 +804,7 @@ export async function startPayment(sql, api, r, back, ref, via = 'paystack') {
   }
 }
 
-// how: 'bank' (transfer from a bank app) or 'card' (card or USSD). The customer never picks a gateway: ShopDesk starts
+// how: 'bank' (a one-time account number to transfer to from any bank app) or 'card' (debit card). The customer never picks a gateway: ShopDesk starts
 // the payment with the first one that works, in the order Admin has them, so one being down never stops a payment.
 async function startFirst(sql, api, r, back, ref, ways, how) {
   const run = { ...r, how: how === 'bank' || how === 'card' ? how : null };

@@ -6,13 +6,13 @@ import React from 'react';
 // the payment companies, for Admin
 export const WAYS = {
   paystack: { name: 'Paystack', what: 'Card, transfer, USSD or Pocket' },
-  monnify: { name: 'Monnify', what: 'Card, transfer or USSD' },
-  flutterwave: { name: 'Flutterwave', what: 'Card, transfer or USSD' },
+  monnify: { name: 'Monnify', what: 'Card or bank transfer' },
+  flutterwave: { name: 'Flutterwave', what: 'Card or bank transfer' },
 };
 
 export const HOW = {
-  bank: { name: 'My bank app', what: 'Any bank · confirmed instantly' },
-  card: { name: 'Card or USSD', what: 'Visa, Mastercard or Verve' },
+  bank: { name: 'My bank app', what: 'Transfer to a one-time account · confirmed instantly' },
+  card: { name: 'Card', what: 'Visa, Mastercard or Verve' },
   shop: { name: 'Straight to the shop', what: 'To the shop’s account · the shop confirms' },
 };
 export const howsFor = (onlineOnly) => (onlineOnly ? ['bank', 'card'] : ['bank', 'card', 'shop']);
