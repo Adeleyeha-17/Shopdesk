@@ -37,12 +37,13 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const url = `${origin}/demo/index.html`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); // a test camera for the selfie
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 1,
   timezoneId: 'Africa/Lagos',
   acceptDownloads: true,
+  permissions: ['camera'],
 });
 const p = await context.newPage();
 const pageErrors = [];
@@ -1074,6 +1075,39 @@ await step('on a laptop the tabs sit in a side rail, shop owners see orders side
   }
   await patch((S) => (S.saved_carts = []), '/');
   await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('shopdesk-cart:')).forEach((k) => localStorage.removeItem(k)));
+});
+
+await step('a shop gets verified: ID photo, a live selfie, sent; the tick shows on the Shop tab and the shop page', async () => {
+  await as('Shop owner');
+  await nav('Shop');
+  const v = p.locator('section.card:has(h2:text-is("Get verified"))');
+  await v.waitFor();
+  expect((await v.innerText()).includes('BIMPE ADEYEMI'), 'the bank account name is not shown');
+  expect(await v.locator('button:has-text("Send")').isDisabled(), 'Send works without photos');
+  await v.locator('input[type=file]').setInputFiles(photo);
+  await v.locator('.v-tile.set img').first().waitFor();
+  await v.locator('button.v-tile:has-text("Selfie")').click();
+  await p.locator('.v-cam video').waitFor();
+  await p.waitForFunction(() => document.querySelector('.v-cam video').videoWidth > 0);
+  await p.locator('.v-shutter').click();
+  await p.locator('.v-cam').waitFor({ state: 'detached' });
+  expect((await v.locator('.v-tile.set').count()) === 2, 'both photos are not in');
+  await v.locator('button:has-text("Send")').click();
+  await see('Checking your shop');
+  await p.locator('.card.v-done').waitFor({ timeout: 4000 }).catch(() => {});
+  await pause(6500);
+  await p.reload();
+  await p.locator('.demo-bar').waitFor();
+  await nav('Shop');
+  await p.locator('.card.v-done').waitFor();
+  await as('Customer');
+  await patch(() => {}, '/bimpes-beauty');
+  await p.locator('.shop-title h2 .v-tick').waitFor();
+  await patch((S) => {
+    const s = S.shops.find((x) => x.slug === 'bimpes-beauty');
+    s.verify_status = 'none';
+  }, '/bimpes-beauty');
+  expect((await p.locator('.shop-title h2 .v-tick').count()) === 0, 'the tick still shows');
 });
 
 await step('no errors in the page', async () => {

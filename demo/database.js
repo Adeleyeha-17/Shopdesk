@@ -227,6 +227,8 @@ function seedData() {
     // a sale banner and a discount code to try (update 032)
     banner: 'Black Friday: 15% off with code BF15',
     banner_until: new Date(now + 3 * DAY).toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' }),
+    verify_status: 'none', // so the check can be tried in the demo
+    verify_note: '',
   };
   const P = (key, name, price, stock, low, daysAgo, pop) => ({
     id: uuid(),
@@ -551,6 +553,7 @@ function seedData() {
     social: '',
     delivery_paid_by: 'vendor',
     monthly_goal: null,
+    verify_status: 'verified',
   };
   users.push(SUPPLIER);
   const supplies = [
@@ -1679,6 +1682,7 @@ const RPC = {
         account_name: s.account_name,
         allow_part_payment: s.allow_part_payment,
         delivery_paid_by: s.delivery_paid_by,
+        verified: s.verify_status === 'verified',
         banner: s.banner && (!s.banner_until || s.banner_until >= todayLagos()) ? s.banner : null,
         has_coupons: (S.coupons || []).some((c) => c.shop_id === s.id && c.active && (!c.ends_on || c.ends_on >= todayLagos())),
         ...ratingOf(s.id),
@@ -2220,6 +2224,25 @@ const RPC = {
     const m = { id: Math.max(0, ...S.shop_messages.map((x) => x.id)) + 1, shop_id: s.id, sender: 'shop', body, photo: p_photo, video: p_video, read_at: null, created_at: nowIso() };
     S.shop_messages.push(m);
     return deskJson(m);
+  },
+  // verification: in the demo, ShopDesk checks the photos straight away and the tick shows a few seconds later
+  submit_verification: ({ p_id_photo, p_selfie }) => {
+    const s = myShop();
+    if (!s) fail('Set up your shop first.');
+    if (s.verify_status === 'verified') fail('Your shop is already verified.');
+    if (s.verify_status === 'pending') fail('We are already checking your shop.');
+    if (!s.account_name) fail('Add your bank account first.');
+    if (!p_id_photo || !p_selfie || p_id_photo === p_selfie) fail('Add a photo of your ID and a selfie.');
+    Object.assign(s, { verify_status: 'pending', verify_note: '', verify_sent_at: nowIso() });
+    setTimeout(() => {
+      if (s.verify_status !== 'pending') return;
+      Object.assign(s, { verify_status: 'verified', verified_at: nowIso() });
+      [p_id_photo, p_selfie].forEach((p) => delete S.photos[p]);
+      S.shop_messages.push({ id: Math.max(0, ...S.shop_messages.map((x) => x.id)) + 1, shop_id: s.id, sender: 'shopdesk',
+        body: s.name + ' is verified. Customers now see the tick on your shop page.', photo: null, video: null, read_at: null, created_at: nowIso() });
+      save();
+    }, 6000);
+    return null;
   },
   // "I want this" on features that are coming
   want_feature: ({ p_feature }) => {
@@ -2985,6 +3008,8 @@ class Query {
           location: '',
           social: '',
           status: 'pending',
+          verify_status: 'none',
+          verify_note: '',
           reviewed_at: null,
           review_note: '',
           details_changed_at: null,
@@ -3038,9 +3063,12 @@ class Query {
       }
       const allowed = { shops: true, products: true, customers: true, customer_addresses: true };
       if (!allowed[t]) fail('Not allowed.');
-      rows.forEach((r) =>
-        Object.assign(r, this.values, t === 'shops' ? { status: r.status, owner_id: r.owner_id } : {}),
-      );
+      rows.forEach((r) => {
+        // like the real app: a new bank account takes the verified tick away
+        const bankChanged = t === 'shops' && ['bank', 'account_number', 'account_name'].some((k) => k in this.values && this.values[k] !== r[k]);
+        Object.assign(r, this.values, t === 'shops' ? { status: r.status, owner_id: r.owner_id, verify_status: r.verify_status, verify_note: r.verify_note } : {});
+        if (bankChanged && ['verified', 'pending'].includes(r.verify_status)) Object.assign(r, { verify_status: 'none', verify_note: '' });
+      });
     } else if (this.kind === 'delete') {
       if (t === 'money_out') S.money_out = S.money_out.filter((m) => !rows.includes(m));
       else if (t === 'customers') S.customers = S.customers.filter((c) => !rows.includes(c));

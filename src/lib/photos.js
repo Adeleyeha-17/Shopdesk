@@ -15,7 +15,7 @@ export function newId() {
 }
 
 // Shrinks a photo to at most 1000px on its long side and returns a JPEG blob.
-export function shrinkPhoto(file) {
+export function shrinkPhoto(file, max = 1000) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onerror = () => reject(new Error('That photo could not be read.'));
@@ -23,7 +23,7 @@ export function shrinkPhoto(file) {
       const im = new Image();
       im.onerror = () => reject(new Error('That file is not a photo we can read.'));
       im.onload = () => {
-        const k = Math.min(1, 1000 / Math.max(im.width, im.height));
+        const k = Math.min(1, max / Math.max(im.width, im.height));
         const c = document.createElement('canvas');
         c.width = Math.round(im.width * k);
         c.height = Math.round(im.height * k);
@@ -121,3 +121,27 @@ export async function orderPhotoLinks(paths) {
   });
   return out;
 }
+
+// ---------- verification photos (private) ----------
+// verify-photos/<shop id>/<id|me>-<random>.jpg: only the shop can add them, only ShopDesk can see them, and they are
+// deleted once ShopDesk decides.
+export async function uploadVerifyPhoto(shopId, kind, blob) {
+  const path = `${shopId}/${kind}-${newId()}.jpg`;
+  const { error } = await supabase.storage.from('verify-photos').upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) throw error;
+  return path;
+}
+
+export async function verifyPhotoLinks(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return {};
+  const { data } = await supabase.storage.from('verify-photos').createSignedUrls(list, 600);
+  const out = {};
+  (data || []).forEach((d) => {
+    if (d && d.signedUrl) out[d.path] = d.signedUrl;
+  });
+  return out;
+}
+
+export const removeVerifyPhotos = (paths) =>
+  paths && paths.length ? supabase.storage.from('verify-photos').remove(paths) : Promise.resolve();

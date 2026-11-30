@@ -1,0 +1,43 @@
+V1 the shop page says not verified (expect false):
+false
+V2 a shop adds photos only to its own folder (expect t, f):
+t
+f
+V3 photos from another shop or the same photo twice are refused (expect 2 errors):
+psql:verify.sql:27: ERROR:  Add a photo of your ID and a selfie.
+CONTEXT:  PL/pgSQL function submit_verification(text,text) line N at RAISE
+psql:verify.sql:28: ERROR:  Add a photo of your ID and a selfie.
+CONTEXT:  PL/pgSQL function submit_verification(text,text) line N at RAISE
+V4 sent: waiting, you hear about it, it cannot be sent twice, no more photos can be added (expect pending, the alert, an error, f):
+
+pending
+verify|Shop to verify|Bisi Wears|/admin#applications
+psql:verify.sql:35: ERROR:  We are already checking your shop.
+CONTEXT:  PL/pgSQL function submit_verification(text,text) line N at RAISE
+f
+V5 shops cannot see the list, decide or read the photos; you can (expect an error, an error, f, then 1 and t):
+psql:verify.sql:39: ERROR:  Not allowed.
+CONTEXT:  PL/pgSQL function admin_verifications() line N at RAISE
+psql:verify.sql:40: ERROR:  Not allowed.
+CONTEXT:  PL/pgSQL function admin_verify_shop(uuid,boolean,text) line N at RAISE
+f
+1
+t
+V6 rejecting needs a reason; with one, the photos come back to delete and the shop hears why (expect an error, 2, rejected, the message):
+psql:verify.sql:47: ERROR:  Write why (the shop sees it).
+CONTEXT:  PL/pgSQL function admin_verify_shop(uuid,boolean,text) line N at RAISE
+2
+rejected|The selfie is too dark|true
+We couldn't verify Bisi Wears: The selfie is too dark
+Try again in the Shop tab.
+V7 sent again and approved: the tick shows, no photos kept, not twice (expect true, t, an error):
+
+true
+t
+psql:verify.sql:60: ERROR:  This shop is not waiting to be verified.
+CONTEXT:  PL/pgSQL function admin_verify_shop(uuid,boolean,text) line N at RAISE
+V8 a shop cannot mark itself verified (expect an error):
+psql:verify.sql:64: ERROR:  permission denied for table shops
+V9 a new bank account takes the tick away; other changes do not (expect verified, none):
+verified
+none

@@ -12,6 +12,7 @@ import { Promotions } from './Promotions.jsx';
 import { Announce } from './Announce.jsx';
 import { FollowShopDesk } from '../shared/Social.jsx';
 import { ShopDeskCard } from './ShopDeskChat.jsx';
+import { VerifyCard } from './Verify.jsx';
 import { markShared } from './GetStarted.jsx';
 import { TabIcon } from '../shared/TabIcon.jsx';
 
@@ -89,6 +90,7 @@ export function ShopTab({ shop, data, reloadShop, say, email, openDesk, deskUnre
         </div>
       </section>
       <ShopDeskCard unread={deskUnread} open={openDesk} />
+      <VerifyCard shop={shop} reloadShop={reloadShop} say={say} />
       <section className="card">
         <a className="chat-toggle buy-row" href={buyNews ? '/orders' : '/shops'}>
           <span className="buy-mark" aria-hidden="true">

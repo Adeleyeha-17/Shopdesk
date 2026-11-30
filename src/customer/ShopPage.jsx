@@ -26,6 +26,7 @@ import { PinIcon, Star } from './NearYou.jsx';
 import { AddressSheet, loadAddresses } from './Addresses.jsx';
 import { useMoneySwitches, money } from '../lib/moneyApi.js';
 import { PayWith, howsFor, lastHow, keepHow, onlineTotal } from '../shared/PayWays.jsx';
+import { VerifiedTick } from '../shared/VerifiedTick.jsx';
 
 // "₦8,000 ₦9,500": the price to pay, with the old one crossed out during a sale
 function Price({ x }) {
@@ -689,7 +690,10 @@ export function ShopPage({ slug, step = 'shop' }) {
             )}
             <div className="shop-intro">
               <div className="shop-title">
-                <h2>{shop.name}</h2>
+                <h2>
+                  {shop.name}
+                  {shop.verified && <VerifiedTick />}
+                </h2>
                 {fol && !fol.mine && (
                   <button className={'follow-btn' + (fol.following ? ' on' : '')} aria-pressed={fol.following} onClick={toggleFollow}>
                     {fol.following ? 'Following' : 'Follow'}
