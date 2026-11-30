@@ -23,7 +23,7 @@ const reply = (data, status = 200, extra = {}) => new Response(JSON.stringify({ 
 let labelFails = 0;
 async function fakeFetch(url, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
-  calls.push({ url, method: init.method || 'GET', body });
+  calls.push({ url, method: init.method || 'GET', body, headers: init.headers });
   const u = new URL(url);
   if (u.pathname === '/auth/v1/user') {
     const t = (init.headers.Authorization || '').slice(7);
@@ -67,6 +67,10 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname === '/api/v1/sub-accounts') return ok([{ subAccountCode: 'MFY_SUB_1' }]);
     if (u.pathname === '/api/v1/merchant/transactions/init-transaction') return ok({ checkoutUrl: 'https://sandbox.sdk.monnify.com/checkout/xyz' });
     if (u.pathname === '/api/v2/merchant/transactions/query') return ok({ paymentStatus: gw.monnify ? 'PAID' : 'PENDING', amountPaid: gw.monnify || 0, currencyCode: 'NGN' });
+  }
+  if (u.host === 'api.fezdelivery.co') {
+    if (init.headers?.['secret-key'] !== 'fz-live-key') return new Response('{"status":"Error","description":"Organization Secret Key is Required"}', { status: 401 });
+    if (u.pathname === '/v1/order/cost') return new Response(JSON.stringify({ status: 'Success', totalCost: 3100 }));
   }
   if (u.host === 'apisandbox.fezdelivery.co') {
     const ok = (o) => new Response(JSON.stringify({ status: 'Success', description: 'ok', ...o }));
@@ -365,10 +369,18 @@ check('Fez’s webhook is checked with Fez, then the order is delivered', h.ok &
 r = await post({ action: 'status' }, 'admin');
 check('Admin sees Fez’s keys, and Fez is told where to send updates', r.fez?.set && r.fez.mode === 'test' && r.fez.hook
   && calls.some((c) => c.url.endsWith('/v1/webhooks/store') && c.body.webhook === 'https://x.supabase.co/functions/v1/money?hook=fez'), r.fez);
-ENV.FEZ_BASE_URL = 'https://api.fezdelivery.co/v1';
+Object.assign(ENV, { FEZ_USER_ID: '', FEZ_PASSWORD: '', FEZ_SECRET_KEY: 'fz-live-key' });
 r = await post({ action: 'status' }, 'admin');
-check('with the live Fez address, Fez is live', r.fez?.mode === 'live', r.fez);
-ENV.FEZ_BASE_URL = '';
+check('with the secret key from the Fez portal, Fez is live', r.fez?.mode === 'live', r.fez);
+const f2 = await fezOrder();
+const [fo2] = await sql`select id from orders where public_token = ${f2}`;
+const before = calls.length;
+r = await post({ action: 'quote', order: fo2.id }, 'shop');
+const live = calls.slice(before).filter((c) => c.url.includes('fezdelivery'));
+check('live Fez: every shop gets its price, from the live address with the key on the call and no sign-in',
+  r.list?.some((q) => q.courier_id === 'fez') && live.length === 1 && live[0].url === 'https://api.fezdelivery.co/v1/order/cost'
+  && live[0].headers?.['secret-key'] === 'fz-live-key' && !live[0].headers?.Authorization, { list: r.list, live });
+ENV.FEZ_SECRET_KEY = '';
 await sql`update shops set pay_test = false where id = ${shop.id}`;
 
 await sql.begin(async (tx) => { await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`; await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`; });

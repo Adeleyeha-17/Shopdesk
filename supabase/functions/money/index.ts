@@ -24,8 +24,8 @@
 //   POST ?hook=monnify, ?hook=flutterwave                    their webhooks (each payment is checked with the gateway first)
 //   POST ?hook=shipbubble, ?hook=fez                         the couriers' webhooks (Fez's is checked with Fez first)
 //
-// Secrets (Edge Functions -> Secrets): PAYSTACK_SECRET_KEY, SHIPBUBBLE_API_KEY, and for Fez FEZ_USER_ID, FEZ_PASSWORD and
-// FEZ_BASE_URL (Fez's live API address; without it Fez's test system is used). Test keys while testing, live keys once the
+// Secrets (Edge Functions -> Secrets): PAYSTACK_SECRET_KEY, SHIPBUBBLE_API_KEY, and for Fez FEZ_SECRET_KEY (or, on Fez's
+// test system, FEZ_USER_ID and FEZ_PASSWORD; FEZ_BASE_URL overrides Fez's address). Test keys while testing, live keys once the
 // accounts are approved. While the Paystack key is a test key, only test shops (marked in Admin) can be paid online, and the
 // account-name check on the shop form is off, so a test payment can never mark a real shop's order as paid. SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_DB_URL are provided by Supabase.
 // Deploy with "Verify JWT" turned off (the function checks who is asking itself, and the webhooks have no sign-in).
@@ -41,6 +41,7 @@ export const GATEWAYS = ['paystack', 'monnify', 'flutterwave'];
 const NAMES = { paystack: 'Paystack', monnify: 'Monnify', flutterwave: 'Flutterwave' };
 const SHIPBUBBLE = 'https://api.shipbubble.com/v1';
 const FEZ_TEST = 'https://apisandbox.fezdelivery.co/v1';
+const FEZ_LIVE = 'https://api.fezdelivery.co/v1';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -154,16 +155,18 @@ export function makeApi(env, fetcher) {
     return call(SHIPBUBBLE, path, key, body);
   };
 
-  // Fez: signs in with the API user's ID and password for a token, and every call also carries the organisation's secret key.
-  // FEZ_BASE_URL is the live address; without it Fez's test system is used.
-  const fezBase = () => (get('FEZ_BASE_URL') || FEZ_TEST).replace(/\/+$/, '');
+  // Fez: every call carries the organisation's secret key (FEZ_SECRET_KEY, from Developers > Manage API Key on the Fez
+  // business portal, which is live). Without it, an API user's ID and password (FEZ_USER_ID, FEZ_PASSWORD) sign in for a token
+  // and the secret key that comes with it, on Fez's test system. FEZ_BASE_URL overrides the address.
+  const fezBase = () => (get('FEZ_BASE_URL') || (get('FEZ_SECRET_KEY') ? FEZ_LIVE : FEZ_TEST)).replace(/\/+$/, '');
   let fzToken = '', fzSecret = '', fzUntil = 0;
   async function fez(path, body, method) {
-    const user = get('FEZ_USER_ID'), password = get('FEZ_PASSWORD');
-    if (!user || !password) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
+    const user = get('FEZ_USER_ID'), password = get('FEZ_PASSWORD'), key = get('FEZ_SECRET_KEY');
+    if (!key && (!user || !password)) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
     let r, j;
     try {
-      if (!fzToken || Date.now() > fzUntil) {
+      if (key) fzSecret = key;
+      else if (!fzToken || Date.now() > fzUntil) {
         r = await fetcher(fezBase() + '/user/authenticate', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: user, password }),
         });
@@ -177,7 +180,7 @@ export function makeApi(env, fetcher) {
       }
       r = await fetcher(fezBase() + path, {
         method: method || (body ? 'POST' : 'GET'),
-        headers: { Authorization: 'Bearer ' + fzToken, 'secret-key': fzSecret, 'Content-Type': 'application/json' },
+        headers: { ...(fzToken && !key ? { Authorization: 'Bearer ' + fzToken } : {}), 'secret-key': fzSecret, 'Content-Type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
       });
       j = await r.json().catch(() => ({}));
@@ -190,7 +193,7 @@ export function makeApi(env, fetcher) {
     if (!r.ok || /^error$/i.test(String(j.status || ''))) throw Object.assign(new Error(String(j.description || j.message || 'HTTP ' + r.status)), { http: r.status, body: j });
     return j;
   }
-  const fezMode = () => (get('FEZ_USER_ID') && get('FEZ_PASSWORD') ? (fezBase().includes('sandbox') ? 'test' : 'live') : null);
+  const fezMode = () => (get('FEZ_SECRET_KEY') || (get('FEZ_USER_ID') && get('FEZ_PASSWORD')) ? (fezBase().includes('sandbox') ? 'test' : 'live') : null);
   return { paystack, monnify, flutterwave, ship, fez, fezMode, get, testKey, modeOf, testMode: (g) => modeOf(g) === 'test' };
 }
 
@@ -959,7 +962,7 @@ const ACTIONS = {
         fezHookSet = true;
         out.fez.hook = true;
       } catch (e) {
-        out.fez.error = 'Couldn’t connect to Fez: ' + (e instanceof Say ? e.message : 'check the Fez user ID, password and address.');
+        out.fez.error = 'Couldn’t connect to Fez: ' + (e instanceof Say ? e.message : 'check the Fez secret key.');
       }
     }
     if (sk) {

@@ -198,8 +198,8 @@ export function MoneyPage({ say }) {
           <p className="note">
             Test keys: payments and bookings are pretend, nothing real is charged. Once each account is approved, put
             its live keys in Supabase (Edge Functions, Secrets): PAYSTACK_SECRET_KEY; MONNIFY_API_KEY,
-            MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE; FLW_SECRET_KEY and FLW_WEBHOOK_HASH; FEZ_USER_ID,
-            FEZ_PASSWORD and FEZ_BASE_URL; SHIPBUBBLE_API_KEY. Top up the courier wallets on Fez and Shipbubble before
+            MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE; FLW_SECRET_KEY and FLW_WEBHOOK_HASH; FEZ_SECRET_KEY;
+            SHIPBUBBLE_API_KEY. Top up the courier wallets on Fez and Shipbubble before
             switching delivery on.
           </p>
         </section>
