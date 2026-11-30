@@ -261,7 +261,7 @@ function NewsStrip({ news }) {
 export function ShopPage({ slug, step = 'shop' }) {
   const checkout = step === 'checkout';
   const cartPage = step === 'cart';
-  const sw = useMoneySwitches(); // ShopDesk Delivery on: deliveries go with a courier and are paid online
+  const sw = useMoneySwitches(slug); // ShopDesk Delivery on: deliveries go with a courier and are paid online
   const [state, setState] = useState({ loading: true, shop: null, products: [], error: null });
   const [cart, setCart] = useState({}); // product id, or "product id:size id", -> how many (see cart.js)
   const [cartNote, setCartNote] = useState(''); // what changed in a saved cart since last time

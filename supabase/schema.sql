@@ -1576,7 +1576,7 @@ begin
   if v.status not in ('awaiting', 'part') then raise exception 'The fee is locked once paid.'; end if;
   if p_fee is null or p_fee < 0 or p_fee > 1000000 then raise exception 'Enter a delivery fee in naira.'; end if;
   -- with ShopDesk Delivery on, new deliveries go with a courier the shop picks (orders confirmed before keep their fee)
-  if (select delivery_on from public.settings where id = 1) and (v.delivery_fee is null or v.delivery_by = 'shopdesk') then
+  if public.delivery_on_for(v.shop_id) and (v.delivery_fee is null or v.delivery_by = 'shopdesk') then
     raise exception 'Pick a courier: deliveries go with ShopDesk Delivery.'; end if;
   update public.orders set delivery_fee = p_fee, delivery_by = 'shop', delivery_quote = null, confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
 end $$;
@@ -1588,7 +1588,7 @@ declare v public.orders := public.owned_order(p_order);
 begin
   if v.status = 'cancelled' then raise exception 'This order was cancelled.'; end if;
   if v.mode = 'delivery' and v.delivery_paid_by = 'customer' and v.delivery_fee is null then raise exception 'Set the delivery fee first.'; end if;
-  if v.mode = 'delivery' and v.delivery_by <> 'shopdesk' and v.confirmed_at is null and (select delivery_on from public.settings where id = 1) then raise exception 'Pick a courier first.'; end if;
+  if v.mode = 'delivery' and v.delivery_by <> 'shopdesk' and v.confirmed_at is null and public.delivery_on_for(v.shop_id) then raise exception 'Pick a courier first.'; end if;
   update public.orders set confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
 end $$;
 
@@ -2595,7 +2595,7 @@ begin
     where st.id = 1 and o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid and o.customer_id is not null
       and s.status = 'active' and o.created_at between now() - interval '48 hours' and now() - interval '3 hours'
       and not (o.mode = 'delivery' and o.delivery_paid_by = 'customer' and o.delivery_fee is null)
-      and not (st.delivery_on and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null)
+      and not ((st.delivery_on or s.pay_test) and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null)
       and (o.reminders = 0 or (o.reminders = 1 and o.created_at < now() - interval '36 hours'))
     order by o.id
   loop
@@ -2996,10 +2996,23 @@ create policy shipments_own on public.shipments for select to authenticated usin
 revoke all on public.shipments from anon, authenticated;
 grant select on public.shipments to authenticated;
 
--- What the apps need to know: is Pay online on, is ShopDesk Delivery on.
-create or replace function public.money_switches() returns jsonb
+-- Is ShopDesk Delivery on for this shop: on for everyone, or a test shop (marked in Admin), which can try it while it is
+-- off for everyone else, like paying online.
+create or replace function public.delivery_on_for(p_shop uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('online', online_pay_on, 'delivery', delivery_on, 'fee_by', paystack_fee_by) from public.settings where id = 1;
+  select st.delivery_on or coalesce((select pay_test from public.shops where id = p_shop), false) from public.settings st where st.id = 1;
+$$;
+revoke all on function public.delivery_on_for(uuid) from public, anon, authenticated;
+
+-- What the apps need to know: is Pay online on, is ShopDesk Delivery on. p_shop: the shop being looked at (its link
+-- name); without it, the shop of the person asking. A test shop has ShopDesk Delivery even while it is off.
+drop function if exists public.money_switches();
+create or replace function public.money_switches(p_shop text default null) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('online', st.online_pay_on, 'fee_by', st.paystack_fee_by,
+    'delivery', st.delivery_on or exists (select 1 from public.shops s where s.pay_test
+      and (case when p_shop is null then s.owner_id = auth.uid() else s.slug = p_shop end)))
+  from public.settings st where st.id = 1;
 $$;
 
 -- Everything the money function needs to get courier prices for a new delivery order (the shop's own order, unpaid).
@@ -3009,7 +3022,7 @@ language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); s public.shops; st public.settings;
 begin
   select * into st from public.settings where id = 1;
-  if not st.delivery_on then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
+  if not public.delivery_on_for(v.shop_id) then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
   if v.mode <> 'delivery' then raise exception 'This order is a pick-up.'; end if;
   if v.status <> 'awaiting' or v.amount_paid > 0 then raise exception 'The fee is locked once paid.'; end if;
   if char_length(trim(v.address)) < 5 then raise exception 'This order has no delivery address.'; end if;
@@ -3190,7 +3203,7 @@ create or replace function public.money_book_info(p_order bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
 begin
-  if not (select delivery_on from public.settings where id = 1) then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
+  if not public.delivery_on_for(v.shop_id) then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
   if v.delivery_by <> 'shopdesk' or v.delivery_quote is null then raise exception 'This order isn''t set up for ShopDesk Delivery.'; end if;
   if v.status <> 'paid' then raise exception 'Only paid orders can be booked.'; end if;
   if not exists (select 1 from public.online_payments where order_id = v.id and status = 'paid') then raise exception 'This order wasn''t paid online.'; end if;
@@ -3309,7 +3322,7 @@ language sql stable security definer set search_path = public as $$
     'gateways', case when s.pay_test then array['paystack', 'monnify', 'flutterwave'] else st.pay_gateways end,
     -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk',
-    'wait', st.delivery_on and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
+    'wait', (st.delivery_on or s.pay_test) and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,
     'courier', o.delivery_quote->>'name',
     'shipment', (select jsonb_build_object('courier', sh.courier, 'status', sh.status, 'tracking_url', sh.tracking_url, 'tracking_code', sh.tracking_code,
@@ -3345,11 +3358,11 @@ begin
   values (auth.uid(), 'pay_test', p_shop, case when p_on then 'marked as a test shop for paying online' else 'no longer a test shop' end);
 end $$;
 
-revoke all on function public.money_switches(), public.money_quote_info(bigint), public.money_save_quotes(bigint, jsonb), public.money_pick_quote(bigint, text, text),
+revoke all on function public.money_switches(text), public.money_quote_info(bigint), public.money_save_quotes(bigint, jsonb), public.money_pick_quote(bigint, text, text),
   public.money_start(bigint, text, text), public.money_start_payment(uuid, text), public.money_paid(text, bigint), public.money_book_info(bigint),
   public.money_quote_info_paid(bigint), public.money_save_shipment(bigint, jsonb), public.money_ship_update(text, jsonb), public.order_money(uuid),
   public.admin_money(), public.admin_set_pay_test(uuid, boolean), public.shops_pickup_reset(), public.online_fee(int) from public, anon, authenticated;
-grant execute on function public.money_switches(), public.order_money(uuid) to anon, authenticated;
+grant execute on function public.money_switches(text), public.order_money(uuid) to anon, authenticated;
 grant execute on function public.admin_money(), public.admin_set_pay_test(uuid, boolean) to authenticated;
 
 -- ---------- Live tracking: the shop's own rider shares their phone's location while delivering ----------
@@ -4228,7 +4241,7 @@ language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); s public.shops; st public.settings;
 begin
   select * into st from public.settings where id = 1;
-  if not st.delivery_on then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
+  if not public.delivery_on_for(v.shop_id) then raise exception 'ShopDesk Delivery isn''t on yet.'; end if;
   if v.mode <> 'delivery' then raise exception 'This order is a pick-up.'; end if;
   if v.status <> 'awaiting' or v.amount_paid > 0 then raise exception 'The fee is locked once paid.'; end if;
   if char_length(trim(v.address)) < 5 then raise exception 'This order has no delivery address.'; end if;

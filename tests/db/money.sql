@@ -25,7 +25,16 @@ reset role; select id as oid from orders where public_token = :'tok' \gset
 set role anon; select money_switches()->>'online', money_switches()->>'delivery';
 reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';
 select money_quote_info(:oid);
+\echo M2b a test shop has ShopDesk Delivery while it is off for everyone: its page and its owner see it, others do not, and it gets courier prices (expect t t f, then Herbert):
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000009';
+select admin_set_pay_test((select id from shops where slug = 'moneybags'), true) \g /dev/null
+set role anon; select money_switches('moneybags')->>'delivery';
+reset role; set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001'; select money_switches()->>'delivery';
+set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000003'; select money_switches()->>'delivery';
+reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';
+select left(q->'shop'->>'pickup_address', 9) from money_quote_info(:oid) q;
+set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000009';
+select admin_set_pay_test((select id from shops where slug = 'moneybags'), false) \g /dev/null
 select admin_save_settings('{"online_pay_on": true, "delivery_on": true, "delivery_margin": 200}');
 \echo M3 now the shop gets what the courier service needs; someone else cannot (expect Order not found):
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';

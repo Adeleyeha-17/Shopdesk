@@ -5,24 +5,30 @@ import { useEffect, useState } from 'react';
 import { supabase } from './database.js';
 
 const OFF = { online: false, delivery: false };
-let switches = null;
-export function moneySwitches() {
-  if (!switches)
-    switches = supabase.rpc('money_switches').then(
-      ({ data, error }) => (error || !data ? OFF : data),
-      () => OFF,
+// shop: the link name of the shop being looked at; without it, the signed-in person's own shop (a test shop has
+// ShopDesk Delivery even while it is off for everyone)
+const switches = new Map();
+export function moneySwitches(shop) {
+  const key = shop || '';
+  if (!switches.has(key))
+    switches.set(
+      key,
+      supabase.rpc('money_switches', shop ? { p_shop: shop } : {}).then(
+        ({ data, error }) => (error || !data ? OFF : data),
+        () => OFF,
+      ),
     );
-  return switches;
+  return switches.get(key);
 }
-export function useMoneySwitches() {
+export function useMoneySwitches(shop) {
   const [s, setS] = useState(OFF);
   useEffect(() => {
     let on = true;
-    moneySwitches().then((x) => on && setS({ ...x, loaded: true }));
+    moneySwitches(shop).then((x) => on && setS({ ...x, loaded: true }));
     return () => {
       on = false;
     };
-  }, []);
+  }, [shop]);
   return s;
 }
 
