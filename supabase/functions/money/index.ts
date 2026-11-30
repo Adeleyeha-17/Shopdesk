@@ -665,6 +665,7 @@ export async function payoutFor(sql, api, shop, via) {
     } else {
       const d = await api.flutterwave('/subaccounts', {
         account_bank: code, account_number: shop.account_number, business_name: String(shop.name).slice(0, 100),
+        business_email: owner.email || 'shop@shopdesk.com.ng',
         business_mobile: String(owner.whatsapp || '').replace(/\D/g, '') || '08000000000', country: 'NG', split_type: 'flat', split_value: 0,
       });
       made = d?.subaccount_id;

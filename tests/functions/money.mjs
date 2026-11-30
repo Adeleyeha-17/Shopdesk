@@ -286,7 +286,7 @@ r = await post({ action: 'pay', token: t3, via: 'flutterwave' }, 'cust');
 const fSub = calls.filter((c) => c.url.endsWith('/v3/subaccounts')).pop()?.body;
 const fInit = calls.filter((c) => c.url.endsWith('/v3/payments')).pop()?.body;
 check('Flutterwave: a payout account for the shop bank account, and exactly its share goes to it',
-  r.url && fSub?.account_number === '0123456780' && fSub.account_bank === '999992' && fInit.subaccounts?.[0].id === 'RS_1'
+  r.url && fSub?.account_number === '0123456780' && fSub.account_bank === '999992' && fSub.business_email === 'edge-shop@example.com' && fInit.subaccounts?.[0].id === 'RS_1'
   && fInit.subaccounts[0].transaction_charge_type === 'flat_subaccount' && fInit.subaccounts[0].transaction_charge === 15000 && fInit.redirect_url.endsWith('/o/' + t3), { fSub, fInit });
 r = await post({ event: 'charge.completed', data: { tx_ref: fInit.tx_ref } }, null, 'flutterwave', { 'verif-hash': 'wrong' });
 check('a Flutterwave message without the secret hash is refused', r.status === 401, r);
