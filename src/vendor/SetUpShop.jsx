@@ -1,4 +1,5 @@
-// "Set up your shop": the first screen for a new vendor. The shop is sent to ShopDesk for approval.
+// "Set up your shop": the first screen for a new vendor (step 1 of 2). Step 2 is a photo of their ID (VerifyStep), and
+// only then does the shop go to ShopDesk for approval.
 // An email that has already been used to shop can't open a shop (customers only buy for now).
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
@@ -94,7 +95,7 @@ export function SetUpShop({ userId, email, onDone, isOwner }) {
       {ownerCard}
       <div>
         <h2>Set up your shop</h2>
-        <p className="note">ShopDesk checks every new shop, usually within a day. Add products meanwhile.</p>
+        <p className="note">Step 1 of 2 · Next, a photo of your ID.</p>
       </div>
       <section className="card">
         <ShopFields v={v} set={setV} />
@@ -120,7 +121,7 @@ export function SetUpShop({ userId, email, onDone, isOwner }) {
       </label>
       {err && <p className="err">{err}</p>}
       <button className="btn" onClick={save} disabled={busy}>
-        {busy ? 'Sending…' : 'Send my shop for approval'}
+        {busy ? 'Saving…' : 'Next: verify it’s you'}
       </button>
     </VendorFrame>
   );

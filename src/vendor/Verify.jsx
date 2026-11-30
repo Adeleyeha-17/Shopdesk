@@ -1,90 +1,20 @@
-// Shop tab: get the verified tick. A photo of the owner's ID card (the name must match the bank account) and a selfie
-// taken live with the camera. ShopDesk compares them and decides; the photos are deleted after. No ID number is asked for.
+// Shop tab: get the verified tick. A photo of the owner's ID card; the name on it must match the bank account.
+// ShopDesk checks it and decides; the photo is deleted after. No ID number is asked for, and no selfie.
 import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/database.js";
 import { errText } from "../lib/helpers.js";
 import { shrinkPhoto, uploadVerifyPhoto } from "../lib/photos.js";
 import { VerifiedTick } from "../shared/VerifiedTick.jsx";
+import { VendorFrame } from "./VendorFrame.jsx";
+import { signOut } from "../lib/alerts.js";
 
-// the front camera, live: no picking a saved photo
-function Selfie({ onTake, onClose }) {
-  const video = useRef(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
-    let stream = null;
-    let on = true;
-    const media = navigator.mediaDevices;
-    if (!media || !media.getUserMedia) {
-      setErr(
-        "This browser can’t open the camera. Try Chrome or Safari on your phone.",
-      );
-      return undefined;
-    }
-    media
-      .getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 } },
-        audio: false,
-      })
-      .then((s) => {
-        if (!on) return s.getTracks().forEach((t) => t.stop());
-        stream = s;
-        if (video.current) video.current.srcObject = s;
-      })
-      .catch(() => on && setErr("Allow the camera to take your selfie."));
-    return () => {
-      on = false;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-    };
-  }, []);
-  function snap() {
-    const v = video.current;
-    if (!v || !v.videoWidth) return;
-    const k = Math.min(1, 1000 / Math.max(v.videoWidth, v.videoHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(v.videoWidth * k);
-    c.height = Math.round(v.videoHeight * k);
-    const g = c.getContext("2d");
-    g.translate(c.width, 0); // saved the way they saw it in the mirror
-    g.scale(-1, 1);
-    g.drawImage(v, 0, 0, c.width, c.height);
-    c.toBlob((b) => b && onTake(b), "image/jpeg", 0.85);
-  }
-  return (
-    <div className="v-cam" role="dialog" aria-label="Take a selfie">
-      {err ? (
-        <p className="v-cam-err">{err}</p>
-      ) : (
-        <video ref={video} autoPlay playsInline muted />
-      )}
-      <div className="v-cam-bar">
-        <button type="button" className="btn ghost" onClick={onClose}>
-          Cancel
-        </button>
-        {!err && (
-          <button
-            type="button"
-            className="v-shutter"
-            onClick={snap}
-            aria-label="Take photo"
-          >
-            <span />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function VerifyCard({ shop, reloadShop, say }) {
+export function VerifyCard({ shop, reloadShop, say, title = "Get verified", sendLabel = "Send" }) {
   const [idPic, setIdPic] = useState(null); // { blob, url }
-  const [selfie, setSelfie] = useState(null);
-  const [cam, setCam] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const pick = useRef(null);
   const st = shop.verify_status || "none";
   useEffect(() => () => idPic && URL.revokeObjectURL(idPic.url), [idPic]);
-  useEffect(() => () => selfie && URL.revokeObjectURL(selfie.url), [selfie]);
 
   if (st === "verified")
     return (
@@ -118,10 +48,9 @@ export function VerifyCard({ shop, reloadShop, say }) {
     setErr("");
     try {
       const a = await uploadVerifyPhoto(shop.id, "id", idPic.blob);
-      const b = await uploadVerifyPhoto(shop.id, "me", selfie.blob);
       const { error } = await supabase.rpc("submit_verification", {
         p_id_photo: a,
-        p_selfie: b,
+        p_selfie: null,
       });
       if (error) throw error;
       say("Sent");
@@ -134,10 +63,11 @@ export function VerifyCard({ shop, reloadShop, say }) {
 
   return (
     <section className="card">
-      <h2>Get verified</h2>
+      <h2>{title}</h2>
       <p className="sub">
         Your ID must show{" "}
-        <strong>{shop.account_name || "the name on your bank account"}</strong>
+        <strong>{shop.account_name || "the name on your bank account"}</strong>, in
+        any order
       </p>
       {st === "rejected" && shop.verify_note && (
         <p className="err">{shop.verify_note}</p>
@@ -159,21 +89,6 @@ export function VerifyCard({ shop, reloadShop, say }) {
           )}
           <span>ID card</span>
         </button>
-        <button
-          type="button"
-          className={"v-tile" + (selfie ? " set" : "")}
-          onClick={() => setCam(true)}
-        >
-          {selfie ? (
-            <img src={selfie.url} alt="" />
-          ) : (
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="9" r="4" />
-              <path d="M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5" />
-            </svg>
-          )}
-          <span>Selfie</span>
-        </button>
       </div>
       <input
         ref={pick}
@@ -185,20 +100,37 @@ export function VerifyCard({ shop, reloadShop, say }) {
       {err && <p className="err">{err}</p>}
       <button
         className="btn"
-        disabled={!idPic || !selfie || busy}
+        disabled={!idPic || busy}
         onClick={send}
       >
-        {busy ? "Sending…" : "Send"}
+        {busy ? "Sending…" : sendLabel}
       </button>
-      {cam && (
-        <Selfie
-          onClose={() => setCam(false)}
-          onTake={(blob) => {
-            setSelfie({ blob, url: URL.createObjectURL(blob) });
-            setCam(false);
-          }}
-        />
-      )}
     </section>
+  );
+}
+
+// A new shop, step 2 of 2: a photo of the owner's ID before the shop goes to ShopDesk for approval. Shown
+// instead of the app until they are sent (and again if ShopDesk asks for new photos).
+export function VerifyStep({ shop, reloadShop }) {
+  return (
+    <VendorFrame
+      right={
+        <button className="linkbtn" onClick={signOut}>
+          Sign out
+        </button>
+      }
+    >
+      <div>
+        <h2>Verify it’s you</h2>
+        <p className="note">Step 2 of 2 · Then ShopDesk checks your shop, usually within a day.</p>
+      </div>
+      <VerifyCard
+        shop={shop}
+        reloadShop={reloadShop}
+        say={() => {}}
+        title="A photo of your ID"
+        sendLabel="Send my shop for approval"
+      />
+    </VendorFrame>
   );
 }

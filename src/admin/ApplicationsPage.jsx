@@ -12,7 +12,11 @@ import { introMsg } from "./adminHelpers.js";
 
 // ---------- Applications ----------
 export function ApplicationsPage({ d, setModal, load, say }) {
-  const apps = d.o.applications || [];
+  // a new shop comes here once its owner has sent a photo of their ID; it can be approved once that is checked
+  const idOf = d.idChecks || {};
+  const all = d.o.applications || [];
+  const apps = all.filter((a) => ["pending", "verified"].includes(idOf[a.id]));
+  const noId = all.filter((a) => !["pending", "verified"].includes(idOf[a.id]));
   const checks = d.verifies || [];
   return (
     <>
@@ -26,6 +30,12 @@ export function ApplicationsPage({ d, setModal, load, say }) {
         Before approving: message them, ask for stock photos, check their
         Instagram, and check the account name fits.
       </p>
+      {noId.length > 0 && (
+        <p className="note">
+          {noId.length} more {noId.length === 1 ? "shop hasn’t" : "shops haven’t"} sent their ID yet:{" "}
+          {noId.map((a) => a.name).join(", ")}
+        </p>
+      )}
       {!apps.length && !checks.length && (
         <section className="panel">
           <p className="note">No shops waiting.</p>
@@ -83,12 +93,16 @@ export function ApplicationsPage({ d, setModal, load, say }) {
               >
                 Message
               </button>
-              <button
-                className="btn small"
-                onClick={() => setModal({ kind: "approve", shop: a })}
-              >
-                Approve
-              </button>
+              {idOf[a.id] === "verified" ? (
+                <button
+                  className="btn small"
+                  onClick={() => setModal({ kind: "approve", shop: a })}
+                >
+                  Approve
+                </button>
+              ) : (
+                <span className="note">Check their ID above first</span>
+              )}
               <button
                 className="btn small ghost"
                 onClick={() => setModal({ kind: "reject", shop: a })}
@@ -103,7 +117,7 @@ export function ApplicationsPage({ d, setModal, load, say }) {
   );
 }
 
-// ---------- Verification: ID photo and selfie against the bank account name ----------
+// ---------- Verification: the ID photo against the bank account name (older requests may have a selfie too) ----------
 function VerifyRow({ c, load, say }) {
   const [links, setLinks] = useState({});
   const [why, setWhy] = useState(null); // null, or the reason being typed
@@ -159,10 +173,12 @@ function VerifyRow({ c, load, say }) {
         <dd>
           <strong>{c.account_name}</strong> · {c.bank}
         </dd>
+        <dt>Matches if</dt>
+        <dd>the ID shows the same names, in any order</dd>
       </dl>
       <div className="v-pics">
         {pic(c.id_photo, "ID card")}
-        {pic(c.selfie_photo, "Selfie")}
+        {c.selfie_photo && pic(c.selfie_photo, "Selfie")}
       </div>
       {why !== null && (
         <input

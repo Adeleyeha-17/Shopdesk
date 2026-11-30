@@ -152,6 +152,7 @@ function AdminLayout({ out, email, userId }) {
       'admin_problems',
       'admin_shop_threads',
       'admin_verifications',
+      'admin_application_checks',
     ];
     const res = await Promise.all(names.map((n) => supabase.rpc(n)));
     const bad = res.find((r) => r.error);
@@ -159,8 +160,8 @@ function AdminLayout({ out, email, userId }) {
       setErr(errText(bad.error));
       return;
     }
-    const [o, attention, growth, reports, audit, notices, problems, threads, verifies] = res.map((r) => r.data);
-    setD({ o, attention, growth, reports, audit, notices, problems, threads, verifies });
+    const [o, attention, growth, reports, audit, notices, problems, threads, verifies, idChecks] = res.map((r) => r.data);
+    setD({ o, attention, growth, reports, audit, notices, problems, threads, verifies, idChecks });
     setErr('');
   }, []);
   useEffect(() => {
@@ -181,7 +182,8 @@ function AdminLayout({ out, email, userId }) {
         attention: d.attention.length,
         messages: (d.threads || []).reduce((n, t) => n + (t.unread || 0), 0),
         problems: (d.problems || []).filter((p) => p.status === 'with_shopdesk').length,
-        applications: d.o.shops_pending + (d.verifies || []).length,
+        applications:
+          Object.values(d.idChecks || {}).filter((v) => v === 'verified').length + (d.verifies || []).length,
         reports: d.reports.filter((r) => !r.resolved_at).length,
       }
     : {};

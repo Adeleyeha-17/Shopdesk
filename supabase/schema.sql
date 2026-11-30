@@ -774,7 +774,8 @@ end $$;
 drop trigger if exists orders_notify on public.orders;
 create trigger orders_notify after update on public.orders for each row execute function public.orders_notify();
 
--- You hear about new shops waiting for approval.
+-- You hear about a new shop once its owner has sent a photo of their ID (submit_verification), not when the form is filled,
+-- so this no longer runs on a new shop (kept so older updates still find it).
 create or replace function public.shops_notify_admins() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -782,7 +783,6 @@ begin
   return null;
 end $$;
 drop trigger if exists shops_notify_admins on public.shops;
-create trigger shops_notify_admins after insert on public.shops for each row execute function public.shops_notify_admins();
 
 -- ---------- ratings and Shops near you ----------
 -- One rating per customer per shop (1 to 5 stars and a comment), only after a delivered order; everyone can read them.
@@ -2079,6 +2079,8 @@ begin
   if not found then raise exception 'Shop not found.'; end if;
   if v.status not in ('pending', 'rejected') then raise exception 'This shop is not waiting for approval.'; end if;
   if not p_approve and char_length(v_note) < 5 then raise exception 'Write why the shop is not approved (the vendor sees it).'; end if;
+  -- a shop opens only once the owner's ID is checked
+  if p_approve and v.verify_status <> 'verified' then raise exception 'Check their ID first.'; end if;
   update public.shops set status = case when p_approve then 'active' else 'rejected' end, reviewed_at = now(), review_note = v_note,
     paid_until = case when p_approve then coalesce(paid_until, now() + make_interval(days => (select trial_days from public.settings where id = 1))) else paid_until end
   where id = p_shop;
@@ -4331,15 +4333,28 @@ begin
   if v.verify_status = 'pending' then raise exception 'We are already checking your shop.'; end if;
   if char_length(trim(coalesce(v.account_name, ''))) = 0 then raise exception 'Add your bank account first.'; end if;
   v_dir := v.id::text || '/';
-  if coalesce(p_id_photo, '') not like v_dir || '%' or coalesce(p_selfie, '') not like v_dir || '%' or p_id_photo = p_selfie then
-    raise exception 'Add a photo of your ID and a selfie.';
+  -- a photo of the ID is all that's asked for (p_selfie is no longer sent; kept so older apps still work)
+  if coalesce(p_id_photo, '') not like v_dir || '%' or (p_selfie is not null and (p_selfie not like v_dir || '%' or p_id_photo = p_selfie)) then
+    raise exception 'Add a photo of your ID.';
   end if;
   update public.shops set verify_status = 'pending', verify_note = '', verify_sent_at = now(), id_photo = p_id_photo, selfie_photo = p_selfie
   where id = v.id;
-  perform public.notify_admins('verify', 'Shop to verify', v.name, '/admin#applications');
+  -- a new shop: this is when it goes to ShopDesk for approval
+  if v.status = 'pending' then perform public.notify_admins('new_shop', 'New shop waiting', v.name, '/admin#applications');
+  else perform public.notify_admins('verify', 'Shop to verify', v.name, '/admin#applications'); end if;
 end $$;
 revoke all on function public.submit_verification(text, text) from public, anon;
 grant execute on function public.submit_verification(text, text) to authenticated;
+
+-- new shops waiting for approval and where their ID check is: none (not sent), pending, verified or rejected
+create or replace function public.admin_application_checks() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Not allowed.'; end if;
+  return coalesce((select jsonb_object_agg(id, verify_status) from public.shops where status = 'pending'), '{}'::jsonb);
+end $$;
+revoke all on function public.admin_application_checks() from public, anon;
+grant execute on function public.admin_application_checks() to authenticated;
 
 -- your list of shops waiting to be verified
 create or replace function public.admin_verifications() returns jsonb

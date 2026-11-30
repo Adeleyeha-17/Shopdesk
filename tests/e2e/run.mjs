@@ -814,7 +814,7 @@ await step('a shop owner buys from another shop with the same account: Buy from 
 });
 
 // ---------------- a new shop owner signs up ----------------
-await step('a new shop owner can sign up, type a link name with a dash, have the bank and name found from the account number, and send the shop for approval', async () => {
+await step('a new shop owner can sign up, type a link name with a dash, have the bank and name found from the account number, then send a photo of their ID (no selfie), and only then is the shop sent for approval', async () => {
   await patch((S) => {
     S.uid = null;
   }, '/');
@@ -836,7 +836,16 @@ await step('a new shop owner can sign up, type a link name with a dash, have the
   await p.locator('#sSells').fill('Fabrics');
   await p.locator('#sLoc').fill('Yaba, Lagos');
   await p.locator('label.agree').click();
-  await p.locator('button:has-text("Send my shop for approval")').click();
+  await p.locator('button:has-text("Next: verify it’s you")').click();
+  // step 2: a photo of their ID before the shop goes for approval; nothing else opens until it is sent
+  const v = p.locator('section.card:has(h2:text-is("A photo of your ID"))');
+  await v.waitFor();
+  expect((await v.innerText()).includes('ADA OKAFOR'), 'the bank account name is not shown');
+  expect(!(await p.locator('nav >> text=Orders').count()), 'the shop app opened before the ID was sent');
+  expect(await v.locator('button:has-text("Send my shop for approval")').isDisabled(), 'it can be sent without photos');
+  await v.locator('input[type=file]').setInputFiles(photo);
+  await v.locator('.v-tile.set img').first().waitFor();
+  await v.locator('button:has-text("Send my shop for approval")').click();
   await see('Waiting for approval');
 });
 
@@ -1078,7 +1087,7 @@ await step('on a laptop the tabs sit in a side rail, shop owners see orders side
   await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('shopdesk-cart:')).forEach((k) => localStorage.removeItem(k)));
 });
 
-await step('a shop gets verified: ID photo, a live selfie, sent; the tick shows on the Shop tab and the shop page', async () => {
+await step('a shop gets verified: a photo of the ID, no selfie, sent; the tick shows on the Shop tab and the shop page', async () => {
   await as('Shop owner');
   await nav('Shop');
   const v = p.locator('section.card:has(h2:text-is("Get verified"))');
@@ -1087,12 +1096,7 @@ await step('a shop gets verified: ID photo, a live selfie, sent; the tick shows 
   expect(await v.locator('button:has-text("Send")').isDisabled(), 'Send works without photos');
   await v.locator('input[type=file]').setInputFiles(photo);
   await v.locator('.v-tile.set img').first().waitFor();
-  await v.locator('button.v-tile:has-text("Selfie")').click();
-  await p.locator('.v-cam video').waitFor();
-  await p.waitForFunction(() => document.querySelector('.v-cam video').videoWidth > 0);
-  await p.locator('.v-shutter').click();
-  await p.locator('.v-cam').waitFor({ state: 'detached' });
-  expect((await v.locator('.v-tile.set').count()) === 2, 'both photos are not in');
+  expect(!(await v.locator('button.v-tile:has-text("Selfie")').count()), 'a selfie is still asked for');
   await v.locator('button:has-text("Send")').click();
   await see('Checking your shop');
   await p.locator('.card.v-done').waitFor({ timeout: 4000 }).catch(() => {});

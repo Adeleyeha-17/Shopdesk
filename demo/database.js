@@ -2231,12 +2231,12 @@ const RPC = {
     if (s.verify_status === 'verified') fail('Your shop is already verified.');
     if (s.verify_status === 'pending') fail('We are already checking your shop.');
     if (!s.account_name) fail('Add your bank account first.');
-    if (!p_id_photo || !p_selfie || p_id_photo === p_selfie) fail('Add a photo of your ID and a selfie.');
+    if (!p_id_photo || p_id_photo === p_selfie) fail('Add a photo of your ID.');
     Object.assign(s, { verify_status: 'pending', verify_note: '', verify_sent_at: nowIso() });
     setTimeout(() => {
       if (s.verify_status !== 'pending') return;
       Object.assign(s, { verify_status: 'verified', verified_at: nowIso() });
-      [p_id_photo, p_selfie].forEach((p) => delete S.photos[p]);
+      [p_id_photo, p_selfie].forEach((p) => p && delete S.photos[p]);
       S.shop_messages.push({ id: Math.max(0, ...S.shop_messages.map((x) => x.id)) + 1, shop_id: s.id, sender: 'shopdesk',
         body: s.name + ' is verified. Customers now see the tick on your shop page.', photo: null, video: null, read_at: null, created_at: nowIso() });
       save();

@@ -4,9 +4,9 @@ V2 a shop adds photos only to its own folder (expect t, f):
 t
 f
 V3 photos from another shop or the same photo twice are refused (expect 2 errors):
-psql:verify.sql:27: ERROR:  Add a photo of your ID and a selfie.
+psql:verify.sql:27: ERROR:  Add a photo of your ID.
 CONTEXT:  PL/pgSQL function submit_verification(text,text) line N at RAISE
-psql:verify.sql:28: ERROR:  Add a photo of your ID and a selfie.
+psql:verify.sql:28: ERROR:  Add a photo of your ID.
 CONTEXT:  PL/pgSQL function submit_verification(text,text) line N at RAISE
 V4 sent: waiting, you hear about it, it cannot be sent twice, no more photos can be added (expect pending, the alert, an error, f):
 

@@ -55,7 +55,8 @@ select admin_shop_send(:'chat_shop', 'hello');
 select * from shop_messages;
 
 \echo S7 approving tells the shop in its chat; suspending and reopening too, without your private reason (expect 3 messages):
-set request.jwt.claim.sub = 'c6000000-0000-4000-8000-000000000009';
+reset role; update shops set verify_status = 'verified' where id = :'chat_shop';
+set role authenticated; set request.jwt.claim.sub = 'c6000000-0000-4000-8000-000000000009';
 select admin_review_shop(:'chat_shop', true, null);
 select admin_set_shop_status(:'chat_shop', 'suspended', 'Customer complaints about fake fabric');
 select admin_set_shop_status(:'chat_shop', 'active', 'Sorted with the customer');

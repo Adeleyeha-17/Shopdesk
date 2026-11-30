@@ -16,6 +16,7 @@ import { AlertsPrompt } from '../shared/AlertsPrompt.jsx';
 import { Toast, useToast } from '../shared/Toast.jsx';
 import { VendorFrame } from './VendorFrame.jsx';
 import { SetUpShop } from './SetUpShop.jsx';
+import { VerifyStep } from './Verify.jsx';
 import { GetStarted } from './GetStarted.jsx';
 import { StatusBanner, ShopDeskNotices, RefundBanner } from './Banners.jsx';
 import { ShopDeskSheet, ShopDeskBanner, shopDeskFromUrl } from './ShopDeskChat.jsx';
@@ -76,6 +77,9 @@ export function VendorApp() {
     );
   if (!shop)
     return <NewAccount userId={session.user.id} email={session.user.email} onDone={loadShop} isOwner={isOwner} />;
+  // a new shop sends a photo of the owner's ID before it goes for approval (the admin's own test shop needn't)
+  if (shop.status === 'pending' && !isOwner && ['none', 'rejected'].includes(shop.verify_status || 'none'))
+    return <VerifyStep shop={shop} reloadShop={loadShop} />;
   return (
     <VendorTabs
       shop={shop}

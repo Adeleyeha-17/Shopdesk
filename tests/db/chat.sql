@@ -12,10 +12,12 @@ insert into shops (owner_id, name, slug, bank, account_number, account_name, wha
 insert into products (shop_id, name, price, stock, photo_path) values (my_shop_id(), 'Ankara gown', 20000, 20, 'x/gown.jpg');
 set request.jwt.claim.sub = 'dddddddd-0000-4000-8000-000000000002';
 insert into shops (owner_id, name, slug, bank, account_number, account_name, whatsapp, sells, location) values (auth.uid(), 'Femi Phones', 'femiphones', 'OPay', '0123456782', 'FEMI D', '08000000003', 'Phones', 'Ikeja');
-reset role; update shops set status = 'active' where slug in ('tola', 'femiphones');
+\echo C1 you hear about a new shop once its owner sends a photo of their ID (no selfie), not before (expect 0, then 1 new_shop alert for Femi Phones):
+reset role; select count(*) from notifications where user_id = '33333333-3333-3333-3333-333333333333' and kind = 'new_shop';
+set role authenticated; select submit_verification(my_shop_id() || '/id.jpg', null);
+reset role; select count(*) from notifications where user_id = '33333333-3333-3333-3333-333333333333' and kind = 'new_shop' and body = 'Femi Phones';
+update shops set status = 'active', verify_status = 'none' where slug in ('tola', 'femiphones');
 select id as gown from products where name = 'Ankara gown' \gset
-\echo C1 you hear about new shops waiting (expect 2 new_shop alerts for you, none for anyone else):
-select count(*) from notifications where user_id = '33333333-3333-3333-3333-333333333333' and kind = 'new_shop' and body in ('Tola Tailoring', 'Femi Phones');
 
 set role authenticated; set request.jwt.claim.sub = 'eeeeeeee-0000-4000-8000-000000000001';
 select place_order('tola', '{"name":"Ada","phone":"08055556666","mode":"delivery","address":"3 Bode Thomas"}', jsonb_build_array(jsonb_build_object('product_id', :'gown', 'qty', 1)))->>'token' as ta \gset

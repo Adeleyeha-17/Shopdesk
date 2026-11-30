@@ -45,6 +45,10 @@ select o->>'shops_pending', jsonb_array_length(o->'applications'), (o->'applicat
 \echo V6 reject without a reason (expect error), then reject Tunde with one, approve Rose:
 select admin_review_shop(:'tunde', false, 'no');
 select admin_review_shop(:'tunde', false, 'Could not confirm the business on WhatsApp');
+\echo V6b approving Rose before her ID and selfie are checked (expect error), then once they are:
+select admin_review_shop(:'rose', true);
+reset role; update shops set verify_status = 'verified' where id = :'rose';
+set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
 select admin_review_shop(:'rose', true);
 \echo V7 approving an open shop again (expect error):
 select admin_review_shop(:'rose', true);

@@ -28,37 +28,40 @@ V6 reject without a reason (expect error), then reject Tunde with one, approve R
 psql:orders.sql:46: ERROR:  Write why the shop is not approved (the vendor sees it).
 CONTEXT:  PL/pgSQL function admin_review_shop(uuid,boolean,text) line N at RAISE
 
+V6b approving Rose before her ID and selfie are checked (expect error), then once they are:
+psql:orders.sql:49: ERROR:  Check their ID first.
+CONTEXT:  PL/pgSQL function admin_review_shop(uuid,boolean,text) line N at RAISE
 
 V7 approving an open shop again (expect error):
-psql:orders.sql:50: ERROR:  This shop is not waiting for approval.
+psql:orders.sql:54: ERROR:  This shop is not waiting for approval.
 CONTEXT:  PL/pgSQL function admin_review_shop(uuid,boolean,text) line N at RAISE
 V8 statuses and the note Tunde sees (expect active rejected, note):
 active rejected
 Could not confirm the business on WhatsApp
 T6 anon reads shops table directly (expect permission denied):
-psql:orders.sql:57: ERROR:  permission denied for table shops
+psql:orders.sql:61: ERROR:  permission denied for table shops
 T7 storefront products:
 2|Rose Perfumes
 T8 place order 2 x Sweet Obsession:
 19000
 T9 second order for the sold-out item (expect "has only 0 left"):
-psql:orders.sql:66: ERROR:  Sweet Obsession 30ml is sold out.
+psql:orders.sql:70: ERROR:  Sweet Obsession 30ml is sold out.
 CONTEXT:  PL/pgSQL function place_order(text,jsonb,jsonb) line N at RAISE
 T10 anon tries to confirm a payment (expect permission denied):
-psql:orders.sql:69: ERROR:  permission denied for function confirm_payment
+psql:orders.sql:73: ERROR:  permission denied for function confirm_payment
 T11 confirm before delivery fee (expect "Set the delivery fee first"):
-psql:orders.sql:74: ERROR:  Set the delivery fee first.
+psql:orders.sql:78: ERROR:  Set the delivery fee first.
 CONTEXT:  PL/pgSQL function confirm_payment(bigint,text,integer) line N at RAISE
 
 T12 part payment while part payments are off (expect error):
-psql:orders.sql:77: ERROR:  Part payments are off. Ask for the full ₦21,000.
+psql:orders.sql:81: ERROR:  Part payments are off. Ask for the full ₦21,000.
 CONTEXT:  PL/pgSQL function confirm_payment(bigint,text,integer) line N at RAISE
 T13 full payment, then with rider (name, number, time), then delivered:
 21000
 
 delivered
 T14 vendor2 tries to touch vendor1 order (expect "Order not found"):
-psql:orders.sql:86: ERROR:  Order not found.
+psql:orders.sql:90: ERROR:  Order not found.
 CONTEXT:  PL/pgSQL function owned_order(bigint) line N at RAISE
 PL/pgSQL function cancel_order(bigint,text,text) line N during statement block local variable initialization
 T15 customer order page (status, to_pay):
@@ -68,9 +71,9 @@ T16 stock after holding 3 Amouage, then after cancelling (expect 2 then 5):
 
 5
 T17 storage: own folder ok, another shop folder refused:
-psql:orders.sql:101: ERROR:  new row violates row-level security policy for table "objects"
+psql:orders.sql:105: ERROR:  new row violates row-level security policy for table "objects"
 T18 vendor calls admin overview (expect Not allowed):
-psql:orders.sql:103: ERROR:  Not allowed.
+psql:orders.sql:107: ERROR:  Not allowed.
 CONTEXT:  PL/pgSQL function admin_overview() line N at RAISE
 
 V9 approved shop changes its payment account: logged and flagged (expect t):
@@ -80,13 +83,13 @@ T19 owner overview: shops, orders_7d, paid value, reports open, shop list has no
 T20 owner reads customers table directly (expect 0 rows: RLS):
 0
 T21 support view without a reason (expect error), then with one:
-psql:orders.sql:119: ERROR:  Write why you need to see this shop's orders (at least a sentence).
+psql:orders.sql:123: ERROR:  Write why you need to see this shop's orders (at least a sentence).
 CONTEXT:  PL/pgSQL function admin_support_view(uuid,text) line N at RAISE
 2
 T22 suspend the shop: order page closes:
 
 closed
-psql:orders.sql:126: ERROR:  This shop isn't taking orders right now.
+psql:orders.sql:130: ERROR:  This shop isn't taking orders right now.
 CONTEXT:  PL/pgSQL function place_order(text,jsonb,jsonb) line N at RAISE
 V10 shop list flags the account change:
 t
@@ -98,34 +101,34 @@ f
 N3 customer taps I have sent the money, it shows on their page; a paid order refuses it (expect t, error):
 
 true
-psql:orders.sql:144: ERROR:  This order is already paid or closed.
+psql:orders.sql:148: ERROR:  This order is already paid or closed.
 CONTEXT:  PL/pgSQL function customer_says_paid(uuid) line N at RAISE
 N4 a day later with no confirmation, it is in Needs attention with the bank change and the report (expect bank_changed,reports,says_paid):
 bank_changed,reports,says_paid
 N5 vendor tries to unhide or create hidden-flag products itself (expect permission denied twice):
-psql:orders.sql:151: ERROR:  permission denied for table products
-psql:orders.sql:152: ERROR:  permission denied for table products
+psql:orders.sql:155: ERROR:  permission denied for table products
+psql:orders.sql:156: ERROR:  permission denied for table products
 N6 owner hides a product: needs a reason; then it leaves the order page even if the vendor shows it (expect error, 2 then 1, 1, error):
 2
-psql:orders.sql:157: ERROR:  Write why it's hidden (the vendor sees it).
+psql:orders.sql:161: ERROR:  Write why it's hidden (the vendor sees it).
 CONTEXT:  PL/pgSQL function admin_hide_product(uuid,boolean,text) line N at RAISE
 
 1
-psql:orders.sql:161: ERROR:  An item is no longer available.
+psql:orders.sql:165: ERROR:  An item is no longer available.
 CONTEXT:  PL/pgSQL function place_order(text,jsonb,jsonb) line N at RAISE
 N7 vendor sees why it is hidden (expect t + reason):
 t|Looks counterfeit; send proof of supplier
 N8 vendors cannot touch settings or other owner tools (expect Not allowed, permission denied):
-psql:orders.sql:167: ERROR:  Not allowed.
+psql:orders.sql:171: ERROR:  Not allowed.
 CONTEXT:  PL/pgSQL function admin_shop_detail(uuid) line N at RAISE
-psql:orders.sql:168: ERROR:  permission denied for table settings
+psql:orders.sql:172: ERROR:  permission denied for table settings
 N9 ShopDesk is free for shops: even with a price and closing on, an old plan date never closes a shop or shows in Needs attention (expect open, 0):
 open
 0
 N12 announcements: vendors see live ones; visitors cannot; ending one removes it (expect 1, permission denied, 0):
 
 1
-psql:orders.sql:179: ERROR:  permission denied for function get_announcements
+psql:orders.sql:183: ERROR:  permission denied for function get_announcements
 
 0
 N13 growth: 12 weeks, Rose is a top shop (expect 12, t):
@@ -133,7 +136,7 @@ N13 growth: 12 weeks, Rose is a top shop (expect 12, t):
 N14 shop page: products and history, no customer names or addresses from orders (expect 2, t, f, f):
 2|t|f|f
 N15 visitors cannot open owner tools (expect permission denied):
-psql:orders.sql:189: ERROR:  permission denied for function admin_attention
+psql:orders.sql:193: ERROR:  permission denied for function admin_attention
 R1 order page and storefront no longer carry the shop WhatsApp (expect f f):
 f|f
 R2 a signed-in customer orders: saved to their account and their details remembered (expect t, Bisi Ade, 1):
@@ -144,17 +147,17 @@ R3 nobody else sees that customer details: other customer, vendor (expect 0 0):
 0
 0
 R4 vendor confirms: customer pays delivery so the fee is needed first (expect error, then confirmed t):
-psql:orders.sql:208: ERROR:  Set the delivery fee first.
+psql:orders.sql:212: ERROR:  Set the delivery fee first.
 CONTEXT:  PL/pgSQL function confirm_order(bigint) line N at RAISE
 
 t
 R5 hand to rider before payment, without a number, with a past time (expect 3 errors):
-psql:orders.sql:212: ERROR:  Only paid orders can go out.
+psql:orders.sql:216: ERROR:  Only paid orders can go out.
 CONTEXT:  PL/pgSQL function hand_to_rider(bigint,text,text,timestamp with time zone) line N at RAISE
 {"left": 0, "paid": 16500}
-psql:orders.sql:217: ERROR:  Check the rider's number, like 0803 123 4567.
+psql:orders.sql:221: ERROR:  Check the rider's number, like 0803 123 4567.
 CONTEXT:  PL/pgSQL function hand_to_rider(bigint,text,text,timestamp with time zone) line N at RAISE
-psql:orders.sql:218: ERROR:  Pick a delivery time within 14 days.
+psql:orders.sql:222: ERROR:  Pick a delivery time within 14 days.
 CONTEXT:  PL/pgSQL function hand_to_rider(bigint,text,text,timestamp with time zone) line N at RAISE
 R6 with the rider: customer sees rider, number and promised time; the shop cannot skip to delivered without a rider on other orders (expect out Musa 08031234567 t):
 
@@ -167,7 +170,7 @@ late
 R9 customer confirms they got it; it cannot be confirmed twice (expect delivered customer, error):
 
 delivered|customer
-psql:orders.sql:234: ERROR:  This order can't be marked received yet.
+psql:orders.sql:238: ERROR:  This order can't be marked received yet.
 CONTEXT:  PL/pgSQL function customer_received(uuid) line N at RAISE
 R10 shop marks delivered, then the customer confirms too (expect shop, customer):
 {"left": 0, "paid": 15000}
@@ -181,24 +184,24 @@ R11 every order already belongs to the account that placed it; nobody else can t
 0
 1
 R12 visitors cannot list orders or claim them; customers can forget their saved details (expect permission denied x2, 0):
-psql:orders.sql:253: ERROR:  permission denied for function my_orders
-psql:orders.sql:253: ERROR:  permission denied for function claim_orders
+psql:orders.sql:257: ERROR:  permission denied for function my_orders
+psql:orders.sql:257: ERROR:  permission denied for function claim_orders
 0
 R13 a shop cannot take a ShopDesk page name as its link (expect check violation):
-psql:orders.sql:257: ERROR:  new row for relation "shops" violates check constraint "shops_slug_reserved"
+psql:orders.sql:261: ERROR:  new row for relation "shops" violates check constraint "shops_slug_reserved"
 R14 visitors who are not signed in cannot place an order (expect permission denied):
-psql:orders.sql:260: ERROR:  permission denied for function place_order
+psql:orders.sql:264: ERROR:  permission denied for function place_order
 R15 a shop owner cannot order from their own shop (Rose), but can buy from another shop, even with a turned-down shop of their own (Tunde) (expect 1 error, then an order):
-psql:orders.sql:263: ERROR:  This is your own shop. You can't order from it.
+psql:orders.sql:267: ERROR:  This is your own shop. You can't order from it.
 CONTEXT:  PL/pgSQL function place_order(text,jsonb,jsonb) line N at RAISE
 {"token": "<id>", "discount": 0, "order_id": 8, "items_total": 15000, "delivery_pending": false}
 R16 a shop owner cannot claim an order from their own shop, but can save their buyer details (expect 0 claimed, then 1 saved):
 0
 1
 R17 emails that have shopped cannot open a shop: one with orders, one with only saved details (expect 2 errors):
-psql:orders.sql:273: ERROR:  This email is a customer account. Use another email for your shop.
+psql:orders.sql:277: ERROR:  This email is a customer account. Use another email for your shop.
 CONTEXT:  PL/pgSQL function shops_one_role() line N at RAISE
-psql:orders.sql:276: ERROR:  This email is a customer account. Use another email for your shop.
+psql:orders.sql:280: ERROR:  This email is a customer account. Use another email for your shop.
 CONTEXT:  PL/pgSQL function shops_one_role() line N at RAISE
 R18 the app can ask what the account is: Rose runs a shop and now has buyer details, Bisi only buys (expect vendor t customer t, then vendor f customer t):
 true|true
@@ -208,49 +211,49 @@ false|false
 pending
 {"token": "<id>", "discount": 0, "order_id": 9, "items_total": 15000, "delivery_pending": false}
 R20 nobody can call the role checks directly, and visitors cannot ask what an account is (expect permission denied x3):
-psql:orders.sql:287: ERROR:  permission denied for function has_shop
-psql:orders.sql:287: ERROR:  permission denied for function has_shopped
-psql:orders.sql:288: ERROR:  permission denied for function my_account
+psql:orders.sql:291: ERROR:  permission denied for function has_shop
+psql:orders.sql:291: ERROR:  permission denied for function has_shopped
+psql:orders.sql:292: ERROR:  permission denied for function my_account
 R21 only the customer who placed an order can say they paid or got it: not a visitor with the link, not the shop, not another customer (expect 6 errors, then t, delivered customer):
-psql:orders.sql:292: ERROR:  Sign in with the email you ordered with.
+psql:orders.sql:296: ERROR:  Sign in with the email you ordered with.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_says_paid(uuid) line N during statement block local variable initialization
-psql:orders.sql:293: ERROR:  This order is from your own shop.
+psql:orders.sql:297: ERROR:  This order is from your own shop.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_says_paid(uuid) line N during statement block local variable initialization
-psql:orders.sql:294: ERROR:  Sign in with the email you ordered with.
+psql:orders.sql:298: ERROR:  Sign in with the email you ordered with.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_says_paid(uuid) line N during statement block local variable initialization
 
 true
 t
 
-psql:orders.sql:302: ERROR:  This order is from your own shop.
+psql:orders.sql:306: ERROR:  This order is from your own shop.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_received(uuid) line N during statement block local variable initialization
-psql:orders.sql:303: ERROR:  Sign in with the email you ordered with.
+psql:orders.sql:307: ERROR:  Sign in with the email you ordered with.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_received(uuid) line N during statement block local variable initialization
-psql:orders.sql:304: ERROR:  Sign in with the email you ordered with.
+psql:orders.sql:308: ERROR:  Sign in with the email you ordered with.
 CONTEXT:  PL/pgSQL function customer_order(uuid) line N at RAISE
 PL/pgSQL function customer_received(uuid) line N during statement block local variable initialization
 
 delivered|customer
-R22 close for good: the shop page closes (expect banned, f, null, then 1 error because Tolupsql:orders.sql:306: error: unterminated quoted string
+R22 close for good: the shop page closes (expect banned, f, null, then 1 error because Tolupsql:orders.sql:310: error: unterminated quoted string
 
 
 banned|f
 
-psql:orders.sql:313: ERROR:  This shop isn't taking orders right now.
+psql:orders.sql:317: ERROR:  This shop isn't taking orders right now.
 CONTEXT:  PL/pgSQL function place_order(text,jsonb,jsonb) line N at RAISE
 R23 delete is only for you, and only with the link name typed and a reason (expect 4 errors):
-psql:orders.sql:315: ERROR:  Not allowed.
+psql:orders.sql:319: ERROR:  Not allowed.
 CONTEXT:  PL/pgSQL function admin_delete_shop(uuid,text,text) line N at RAISE
-psql:orders.sql:317: ERROR:  Type the shop's link name exactly to confirm.
+psql:orders.sql:321: ERROR:  Type the shop's link name exactly to confirm.
 CONTEXT:  PL/pgSQL function admin_delete_shop(uuid,text,text) line N at RAISE
-psql:orders.sql:318: ERROR:  Write the reason (it goes in the audit log).
+psql:orders.sql:322: ERROR:  Write the reason (it goes in the audit log).
 CONTEXT:  PL/pgSQL function admin_delete_shop(uuid,text,text) line N at RAISE
-psql:orders.sql:319: ERROR:  permission denied for function admin_delete_shop
+psql:orders.sql:323: ERROR:  permission denied for function admin_delete_shop
 R24 delete removes the shop and everything that belongs to it, keeps a note in the log (expect counts, then 0 0 0 0 0 0 0, then a log line, f):
 t|t|t
 t|t|array

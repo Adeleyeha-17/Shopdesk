@@ -47,7 +47,7 @@ F1 shops tap I want this (twice counts once); Admin sees how many (expect pay_on
 
 
 
-psql:shopdesk_chat.sql:78: ERROR:  Unknown feature.
+psql:shopdesk_chat.sql:79: ERROR:  Unknown feature.
 CONTEXT:  PL/pgSQL function want_feature(text) line N at RAISE
 pay_online
 2|1
@@ -55,9 +55,9 @@ F2 switching Pay online on tells the shops that asked, and only them (expect 2 a
 2|Pay online is here|/#shop
 S9 a shop sends a video from its own folder; a video elsewhere or of another kind is refused; the alert and the list say Video (expect the video, 2 errors, Video, Video):
 shop|true
-psql:shopdesk_chat.sql:92: ERROR:  That file can't be sent. Try again.
-CONTEXT:  PL/pgSQL function shopdesk_send(text,text,text) line N at RAISE
 psql:shopdesk_chat.sql:93: ERROR:  That file can't be sent. Try again.
+CONTEXT:  PL/pgSQL function shopdesk_send(text,text,text) line N at RAISE
+psql:shopdesk_chat.sql:94: ERROR:  That file can't be sent. Try again.
 CONTEXT:  PL/pgSQL function shopdesk_send(text,text,text) line N at RAISE
 Video
 Video
