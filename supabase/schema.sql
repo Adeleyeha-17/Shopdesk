@@ -2965,7 +2965,7 @@ create table if not exists public.online_payments (
   delivery_part integer not null default 0 check (delivery_part >= 0),
   fee integer not null default 0 check (fee >= 0), -- Paystack's fee, paid by the customer on top of amount
   service integer not null default 0 check (service >= 0), -- ShopDesk's fee, paid by the customer on top of amount
-  status text not null default 'started' check (status in ('started', 'paid')),
+  status text not null default 'started' check (status in ('started', 'paid', 'short')),
   created_at timestamptz not null default now(),
   paid_at timestamptz
 );
@@ -3095,13 +3095,25 @@ end $$;
 -- Paystack confirmed the payment (the money function checked it with Paystack first). Safe to call twice for the same payment.
 create or replace function public.money_paid(p_ref text, p_kobo bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare p public.online_payments; v public.orders; v_due int; v_amt int;
+declare p public.online_payments; v public.orders; v_due int; v_amt int; v_code text; v_by text; v_extra int;
 begin
   select * into p from public.online_payments where reference = p_ref for update;
   if not found then raise exception 'Unknown payment.'; end if;
   if p.status = 'paid' then return jsonb_build_object('order_id', p.order_id, 'already', true); end if;
-  if coalesce(p_kobo, 0) < (p.amount + p.fee + p.service)::bigint * 100 then raise exception 'The amount paid doesn''t match.'; end if;
   select * into v from public.orders where id = p.order_id for update;
+  v_code := public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id);
+  v_by := initcap(p.provider);
+  -- less than asked (a short bank transfer): the order stays unpaid and you hear about it once, to refund it
+  if coalesce(p_kobo, 0) < (p.amount + p.fee + p.service)::bigint * 100 then
+    if p.status <> 'short' then
+      update public.online_payments set status = 'short' where reference = p.reference;
+      insert into public.audit_log (actor, action, shop_id, detail) values (null, 'online_short', p.shop_id,
+        left(v_code || ': ' || public.naira((p_kobo / 100)::int) || ' came in through ' || v_by || ' but ' || public.naira(p.amount + p.fee + p.service)
+          || ' was due. The order stays unpaid. Refund it in ' || v_by || ' (ref ' || p.reference || ').', 300));
+      perform public.notify_admins('money', 'Short payment to refund', v_code || ' · ' || v_by, '/admin#log');
+    end if;
+    return jsonb_build_object('order_id', p.order_id, 'short', true);
+  end if;
   v_due := v.items_total + case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else 0 end - v.amount_paid;
   v_amt := least(p.amount, greatest(v_due, 0));
   update public.online_payments set status = 'paid', paid_at = now() where reference = p.reference;
@@ -3116,11 +3128,19 @@ begin
   -- the shop covers delivery: what it paid ShopDesk for the courier shows in its money out
   if v_amt > 0 and p.delivery_part > 0 and v.delivery_paid_by <> 'customer' then
     insert into public.money_out (shop_id, amount, kind, note) values (v.shop_id, p.delivery_part, 'transport',
-      left('ShopDesk Delivery for ' || public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id), 80));
+      left('ShopDesk Delivery for ' || v_code, 80));
   end if;
+  -- paid twice, or after the order was cancelled: you refund the extra, and the customer is told it's coming back
   if v_amt < p.amount then
+    v_extra := p.amount - v_amt;
     insert into public.audit_log (actor, action, shop_id, detail) values (null, 'online_overpaid', p.shop_id,
-      'Order #' || p.order_id || ': paid ' || public.naira(p.amount) || ' online, ' || public.naira(p.amount - v_amt) || ' more than was due. Refund it in Paystack.');
+      left(v_code || ': paid ' || public.naira(p.amount) || ' through ' || v_by || ', ' || public.naira(v_extra) || ' more than was due'
+        || case when v.status = 'cancelled' then ' (the order was cancelled)' else '' end || '. Refund it in ' || v_by || ' (ref ' || p.reference || ').', 300));
+    perform public.notify_admins('money', 'Payment to refund', v_code || ' · ' || public.naira(v_extra) || ' · ' || v_by, '/admin#log');
+    perform set_config('shopdesk.system', 'on', true);
+    perform public.notify(v.customer_id, v.id, 'refund', 'Your money is coming back',
+      public.naira(v_extra) || ' for ' || v_code || ' came in after '
+        || case when v.status = 'cancelled' then 'the order was cancelled' else 'it was already paid' end || '. We''ll refund it to you.', '/o/' || v.public_token);
   end if;
   return jsonb_build_object('order_id', p.order_id, 'credited', v_amt);
 end $$;

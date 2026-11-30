@@ -806,6 +806,7 @@ export async function confirmPayment(sql, api, ref) {
   }
   if (!v.kobo) return { paid: false, status: v.status || 'unknown' };
   const r = (await sql`select public.money_paid(${ref}, ${v.kobo}::bigint) as r`)[0].r;
+  if (r.short) return { paid: false, status: 'short' }; // less than was due: you're told to refund it
   return { paid: true, order_id: r.order_id };
 }
 
@@ -1026,7 +1027,9 @@ async function gatewayHook(req, sql, api, via) {
       try {
         await confirmPayment(sql, api, ref);
       } catch (e) {
+        // the gateway couldn't be reached to check it: answer with an error so the gateway sends the webhook again later
         console.error(via + ' hook ' + ref + ': ' + e.message);
+        return json({ error: 'try again' }, 503);
       }
     }
   }

@@ -45,12 +45,18 @@ reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000003';
 select money_start_payment(:'tok', 'SDTEST-0001');
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
 select r->>'amount', r->>'delivery_part', r->>'fee', r->>'service', r->>'email', r->'shop'->>'bank' from money_start_payment(:'tok', 'SDTEST-0002') r;
-\echo M7 too little is refused, and so is the amount without the fees; the right amount marks the order paid with what was due, once (expect two errors, then 22200, then already):
+\echo M7 too little is kept as short (you get one alert to refund it), and so is the amount without the fees; the right amount marks the order paid with what was due, once (expect short twice, 1 alert, then 22200, then already):
 select money_paid('SDTEST-0002', 100);
 select money_paid('SDTEST-0002', 2220000);
+reset role; select count(*) from notifications where user_id = 'c9000000-0000-4000-8000-000000000009' and kind = 'money';
 select money_paid('SDTEST-0002', 2269100)->>'credited';
 select money_paid('SDTEST-0002', 2269100)->>'already';
 reset role; select status, amount_paid, (select method from payments where order_id = :oid) from orders where id = :oid;
+\echo M7b a second payment for the paid order: nothing more is credited, you are told to refund it and the customer hears the money is coming back (expect 0, 1, the alert):
+reset role; insert into online_payments (reference, order_id, shop_id, amount, provider) select 'SDTEST-0099', id, shop_id, 22200, 'flutterwave' from orders where id = :oid;
+select money_paid('SDTEST-0099', 2220000)->>'credited';
+select count(*) from notifications where user_id = 'c9000000-0000-4000-8000-000000000009' and kind = 'money' and title = 'Payment to refund';
+select title || '|' || body from notifications where order_id = :oid and kind = 'refund';
 \echo M8 booking needs every item packed; then the order goes out with the courier:
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';
 select money_book_info(:oid);
