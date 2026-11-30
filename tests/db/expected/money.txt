@@ -22,25 +22,37 @@ M6 only the customer can start paying; they pay goods and delivery plus both fee
 psql:money.sql:45: ERROR:  Sign in with the account that placed this order.
 CONTEXT:  PL/pgSQL function money_start_payment(uuid,text) line N at RAISE
 22200|2200|441|50|payer@example.com|OPay
-M7 too little is kept as short (you get one alert to refund it), and so is the amount without the fees; the right amount marks the order paid with what was due, once (expect short twice, 1 alert, then 22200, then already):
-{"short": true, "order_id": 50}
-{"short": true, "order_id": 50}
+M7 too little: the order stays unpaid and it all goes back (refund 1, then nothing more), and so for the amount without the fees; the right amount marks the order paid with what was due, once (expect refund 1, refund 0, then 22200, then already):
 1
+0
 22200
 true
 paid|22200|online
-M7b a second payment for the paid order: nothing more is credited, you are told to refund it and the customer hears the money is coming back (expect 0, 1, the alert):
+M7b a second payment for the paid order: nothing more is credited and all of it goes back; the shop owes back the share it got (expect 0, 22200, due, 20000 and the message to the shop):
+0|22200
+due
+20000
+A customer paid twice for MB-50. ShopDesk refunded them, and ₦20,000 of that payment had already reached you, so it will be kept from your next online sales.
+M7c the refund went through: the customer is told; one that fails alerts you instead (expect the customer alert, then the admin alert):
+
+Refund on its way|₦22,200 for MB-50 is going back to you. Banks take 1 to 7 working days to show it.
+
+Refund failed: do it by hand
+M7d money for an order cancelled for not being paid: it comes back on and is paid when the stock is still there; otherwise it all goes back (expect 8, cancelled, refund 0, paid|true|2, then a refund of 50000 and still cancelled):
+8
+cancelled
 0
-1
-Your money is coming back|₦22,200 for MB-50 came in after it was already paid. We'll refund it to you.
+paid|true|2
+50000
+cancelled
 M8 booking needs every item packed; then the order goes out with the courier:
-psql:money.sql:62: ERROR:  Tick every item as packed first.
+psql:money.sql:86: ERROR:  Tick every item as packed first.
 CONTEXT:  PL/pgSQL function money_book_info(bigint) line N at RAISE
 dellyman
 
 out|Dellyman|2200|1800
 M9 booking twice is refused:
-psql:money.sql:70: ERROR:  Only paid orders can be booked.
+psql:money.sql:94: ERROR:  Only paid orders can be booked.
 CONTEXT:  PL/pgSQL function money_book_info(bigint) line N at RAISE
 M10 the courier picks it up, then delivers it; the order is delivered and the customer is asked to confirm:
 picked_up
@@ -51,29 +63,29 @@ M11 the order page shows the delivery:
 Dellyman|completed|https://example.com/t/1|false
 M12 a ShopDesk Delivery order is paid online only: no typed fee, no Money in, no own rider, no I have sent the money (expect five errors):
 
-psql:money.sql:86: ERROR:  Pick a courier: deliveries go with ShopDesk Delivery.
+psql:money.sql:110: ERROR:  Pick a courier: deliveries go with ShopDesk Delivery.
 CONTEXT:  PL/pgSQL function set_delivery_fee(bigint,integer) line N at RAISE
 3400
-psql:money.sql:88: ERROR:  Pick a courier: deliveries go with ShopDesk Delivery.
+psql:money.sql:112: ERROR:  Pick a courier: deliveries go with ShopDesk Delivery.
 CONTEXT:  PL/pgSQL function set_delivery_fee(bigint,integer) line N at RAISE
-psql:money.sql:89: ERROR:  The customer pays this order online. It shows as paid the moment they do.
+psql:money.sql:113: ERROR:  The customer pays this order online. It shows as paid the moment they do.
 CONTEXT:  PL/pgSQL function confirm_payment(bigint,text,integer) line N at RAISE
-psql:money.sql:90: ERROR:  Pay this order online on this page.
+psql:money.sql:114: ERROR:  Pay this order online on this page.
 CONTEXT:  PL/pgSQL function customer_says_paid(uuid) line N at RAISE
 307
 13400
-psql:money.sql:96: ERROR:  Book the courier for this order.
+psql:money.sql:120: ERROR:  Book the courier for this order.
 CONTEXT:  PL/pgSQL function hand_to_rider(bigint,text,text,timestamp with time zone) line N at RAISE
 
-5600|f
+7800|f
 M13 a cancelled courier puts the order back to paid so the shop can book again:
 cancelled
 paid|0
 M15 a shop that covers delivery picks a courier first; the customer pays only the items online, and the courier price comes out of the shop share and shows in its money out:
-psql:money.sql:112: ERROR:  Pick a courier first.
+psql:money.sql:136: ERROR:  Pick a courier first.
 CONTEXT:  PL/pgSQL function confirm_order(bigint) line N at RAISE
 
-psql:money.sql:115: ERROR:  Delivery costs more than this order. Cancel it, or set Customer pays delivery for new orders.
+psql:money.sql:139: ERROR:  Delivery costs more than this order. Cancel it, or set Customer pays delivery for new orders.
 CONTEXT:  PL/pgSQL function money_pick_quote(bigint,text,text) line N at RAISE
 3400
 t|shopdesk|t
@@ -81,16 +93,16 @@ t|shopdesk|t
 10000
 3400|transport|t
 M16 ShopDesk Delivery is paid online, so Pay online cannot be switched off while it is on (expect an error):
-psql:money.sql:124: ERROR:  ShopDesk Delivery is paid online, so Pay online has to be on while it's on.
+psql:money.sql:148: ERROR:  ShopDesk Delivery is paid online, so Pay online has to be on while it's on.
 CONTEXT:  PL/pgSQL function admin_save_settings(jsonb) line N at RAISE
 M14 nobody calls the payment steps from the app directly (expect permission denied):
-psql:money.sql:127: ERROR:  permission denied for function money_paid
-psql:money.sql:128: ERROR:  permission denied for table online_payments
+psql:money.sql:151: ERROR:  permission denied for function money_paid
+psql:money.sql:152: ERROR:  permission denied for table online_payments
 
 M17 with Pay online off, a shop is not paid online and is in Shops near you (expect false, t); only Admin marks a test shop (expect Not allowed):
 false
 t
-psql:money.sql:139: ERROR:  Not allowed.
+psql:money.sql:163: ERROR:  Not allowed.
 CONTEXT:  PL/pgSQL function admin_set_pay_test(uuid,boolean) line N at RAISE
 M18 a test shop can be paid online while it is off for everyone, and leaves Shops near you (expect true, true, 10000 and true, f, t):
 
@@ -104,7 +116,7 @@ M19 ways to pay online: Paystack alone at first; Admin adds Monnify; a made-up o
 ["paystack"]
 
 ["monnify", "paystack"]
-psql:money.sql:159: ERROR:  new row for relation "settings" violates check constraint "settings_pay_gateways_check"
+psql:money.sql:183: ERROR:  new row for relation "settings" violates check constraint "settings_pay_gateways_check"
 DETAIL:  Failing row contains (1, 3000, 30, 7, t, Moniepoint, 7012345678, SHOPDESK EDEN, 08090000000, <time>, f, 1, 1, 30, f, f, 200, customer, 50, {bitcoin}).
 CONTEXT:  SQL statement "update public.settings set
     monthly_price = coalesce((p->>'monthly_price')::int, monthly_price), trial_days = coalesce((p->>'trial_days')::int, trial_days),
@@ -121,10 +133,10 @@ CONTEXT:  SQL statement "update public.settings set
     updated_at = now()
   where id = 1"
 PL/pgSQL function admin_save_settings(jsonb) line N at SQL statement
-psql:money.sql:161: ERROR:  Not allowed.
+psql:money.sql:185: ERROR:  Not allowed.
 CONTEXT:  PL/pgSQL function admin_save_settings(jsonb) line N at RAISE
 ["monnify", "paystack"]
-psql:money.sql:164: ERROR:  permission denied for table shop_payouts
+psql:money.sql:188: ERROR:  permission denied for table shop_payouts
 
 ["paystack", "monnify", "flutterwave"]
 |

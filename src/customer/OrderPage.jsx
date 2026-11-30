@@ -6,39 +6,45 @@
 // has written). An unpaid order can be cancelled by the customer, and cancels itself if it isn't paid in 48 hours.
 // When Admin has switched them on: Pay online (Paystack, Monnify or Flutterwave, back on this page with the payment
 // reference in the address) and ShopDesk Delivery tracking.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { supabase } from '../lib/database.js';
-import { naira } from '../lib/money.js';
-import { whenText, atText } from '../lib/dates.js';
-import { copyText, errText, telLink } from '../lib/helpers.js';
-import { kick } from '../lib/alerts.js';
-import { useInbox, InboxToast } from './inbox.jsx';
-import { CustomerTabs } from './CustomerTabs.jsx';
-import { rememberShop } from './myShops.js';
-import { Page } from '../shared/Page.jsx';
-import { Skeleton } from '../shared/Skeleton.jsx';
-import { useBusy } from '../lib/busy.js';
-import { LoadError } from '../shared/LoadError.jsx';
-import { SignIn } from '../shared/SignIn.jsx';
-import { ReportShopForm } from '../shared/ReportShopForm.jsx';
-import { AlertsPrompt } from '../shared/AlertsPrompt.jsx';
-import { Chat } from '../shared/Chat.jsx';
-import { myTokens } from './savedOrders.js';
-import { ReportProblemForm, CustomerProblem } from './ProblemBox.jsx';
-import { RateShop } from './RateShop.jsx';
-import { money } from '../lib/moneyApi.js';
-import { PayWith, howsFor, lastHow, keepHow, backFromPay } from '../shared/PayWays.jsx';
-import { useShipment, CourierRider } from '../shared/Shipment.jsx';
-import { useLiveRider, LiveRiderCard } from '../shared/LiveRider.jsx';
-import { ReceiptSheet, receiptFromOrderPage } from '../shared/Receipt.jsx';
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "../lib/database.js";
+import { naira } from "../lib/money.js";
+import { whenText, atText } from "../lib/dates.js";
+import { copyText, errText, telLink } from "../lib/helpers.js";
+import { kick } from "../lib/alerts.js";
+import { useInbox, InboxToast } from "./inbox.jsx";
+import { CustomerTabs } from "./CustomerTabs.jsx";
+import { rememberShop } from "./myShops.js";
+import { Page } from "../shared/Page.jsx";
+import { Skeleton } from "../shared/Skeleton.jsx";
+import { useBusy } from "../lib/busy.js";
+import { LoadError } from "../shared/LoadError.jsx";
+import { SignIn } from "../shared/SignIn.jsx";
+import { ReportShopForm } from "../shared/ReportShopForm.jsx";
+import { AlertsPrompt } from "../shared/AlertsPrompt.jsx";
+import { Chat } from "../shared/Chat.jsx";
+import { myTokens } from "./savedOrders.js";
+import { ReportProblemForm, CustomerProblem } from "./ProblemBox.jsx";
+import { RateShop } from "./RateShop.jsx";
+import { money } from "../lib/moneyApi.js";
+import {
+  PayWith,
+  howsFor,
+  lastHow,
+  keepHow,
+  backFromPay,
+} from "../shared/PayWays.jsx";
+import { useShipment, CourierRider } from "../shared/Shipment.jsx";
+import { useLiveRider, LiveRiderCard } from "../shared/LiveRider.jsx";
+import { ReceiptSheet, receiptFromOrderPage } from "../shared/Receipt.jsx";
 
 // Why an order was cancelled, in the customer's words.
 const CANCELLED = {
-  unpaid: 'Not paid within 48 hours.',
-  customer: 'You cancelled it.',
-  out_of_stock: 'The shop ran out of stock.',
+  unpaid: "Not paid within 48 hours.",
+  customer: "You cancelled it.",
+  out_of_stock: "The shop ran out of stock.",
   cant_deliver: "The shop can't deliver there.",
-  customer_asked: 'Cancelled because you asked.',
+  customer_asked: "Cancelled because you asked.",
 };
 
 // What paying online adds on top (Paystack's card fee and ShopDesk's fee), shown as one service fee.
@@ -46,38 +52,38 @@ const serviceFee = (pay) => (pay ? (pay.fee || 0) + (pay.service || 0) : 0);
 
 // The big line at the top of the order page: where the order is right now.
 function headlineFor(o, pickup, feeWait) {
-  if (o.status === 'cancelled') return 'Cancelled';
-  if (o.status === 'delivered') {
-    if (o.received_by === 'customer') return pickup ? 'Collected' : 'Delivered';
-    return pickup ? 'Marked collected' : 'Marked delivered';
+  if (o.status === "cancelled") return "Cancelled";
+  if (o.status === "delivered") {
+    if (o.received_by === "customer") return pickup ? "Collected" : "Delivered";
+    return pickup ? "Marked collected" : "Marked delivered";
   }
-  if (o.status === 'out') {
+  if (o.status === "out") {
     return pickup
-      ? `Ready to collect from ${whenText(o.deliver_by).replace(' by ', ', ')}`
+      ? `Ready to collect from ${whenText(o.deliver_by).replace(" by ", ", ")}`
       : `On its way · arriving ${whenText(o.deliver_by)}`;
   }
-  if (o.status === 'paid') return 'Paid · being packed';
-  if (!o.confirmed_at) return 'Waiting for the shop to confirm';
-  if (feeWait) return 'Waiting for the delivery fee';
-  return 'Waiting for your payment';
+  if (o.status === "paid") return "Paid · being packed";
+  if (!o.confirmed_at) return "Waiting for the shop to confirm";
+  if (feeWait) return "Waiting for the delivery fee";
+  return "Waiting for your payment";
 }
 
 // "Ask someone to pay": a link to send to someone else. It shows them the shop, the items and the amount, never your
 // address or phone, and they can pay by transfer or online without an account.
 function AskToPay({ o, left, big }) {
-  const [done, setDone] = useState('');
-  const url = window.location.origin + '/pay/' + o.pay_token;
+  const [done, setDone] = useState("");
+  const url = window.location.origin + "/pay/" + o.pay_token;
   const text = `Please help me pay ${naira(left)} for my order from ${o.shop.name}: ${url}`;
   async function share() {
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Pay for my order', text });
+        await navigator.share({ title: "Pay for my order", text });
         return;
       } catch (e) {
-        if (e && e.name === 'AbortError') return;
+        if (e && e.name === "AbortError") return;
       }
     }
-    copyText(text, setDone, 'Link copied. Send it to whoever is paying.');
+    copyText(text, setDone, "Link copied. Send it to whoever is paying.");
   }
   if (big)
     return (
@@ -127,7 +133,8 @@ function PaidScreen({ o, pickup, onView }) {
       <h2>Payment successful</h2>
       <p className="paid-amt">{naira(o.amount_paid || o.to_pay)}</p>
       <p className="note">
-        Order <span className="ocode">{o.code || '#' + o.order_id}</span> · {o.shop.name}
+        Order <span className="ocode">{o.code || "#" + o.order_id}</span> ·{" "}
+        {o.shop.name}
       </p>
       {items.length > 0 && (
         <ul className="paid-items">
@@ -145,7 +152,7 @@ function PaidScreen({ o, pickup, onView }) {
         <button className="btn" onClick={onView}>
           View order
         </button>
-        <a className="btn ghost" href={'/' + o.shop.slug}>
+        <a className="btn ghost" href={"/" + o.shop.slug}>
           Keep shopping
         </a>
       </div>
@@ -155,24 +162,24 @@ function PaidScreen({ o, pickup, onView }) {
 
 export function OrderPage({ token }) {
   const [o, setO] = useState(undefined);
-  const [copied, setCopied] = useState('');
-  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState("");
+  const [err, setErr] = useState("");
   const [loadErr, setLoadErr] = useState(null);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState("");
   const [justPaid, setJustPaid] = useState(false); // back from paying online with the payment through: the success screen
   // how the customer pays: bank app, card, or straight to the shop (picked at checkout, or here)
   const [how, setHow] = useState(() => {
     try {
-      return sessionStorage.getItem('sd-how-' + token) || '';
+      return sessionStorage.getItem("sd-how-" + token) || "";
     } catch {
-      return '';
+      return "";
     }
   });
   // straight from checkout with "Someone else" paying: the pay link to send comes first
   const [askFirst, setAskFirst] = useState(() => {
     try {
-      const k = 'sd-ask-' + token;
-      const on = sessionStorage.getItem(k) === '1';
+      const k = "sd-ask-" + token;
+      const on = sessionStorage.getItem(k) === "1";
       sessionStorage.removeItem(k);
       return on;
     } catch {
@@ -182,19 +189,21 @@ export function OrderPage({ token }) {
   const [busy, setBusy] = useState(false);
   const [who, setWho] = useState(undefined);
   const [uid, setUid] = useState(null);
-  const [chat, setChat] = useState(() => window.location.hash === '#chat');
+  const [chat, setChat] = useState(() => window.location.hash === "#chat");
   const chatRef = useRef(null);
   const [reporting, setReporting] = useState(false); // report this shop to ShopDesk
   // report a problem with this order to the shop (Help's "Report a problem" opens the page with #report)
-  const [complaining, setComplaining] = useState(() => window.location.hash === '#report');
+  const [complaining, setComplaining] = useState(
+    () => window.location.hash === "#report",
+  );
   const [cancelling, setCancelling] = useState(false); // "Cancel this order?"
   const [showReceipt, setShowReceipt] = useState(false);
   const autoOpened = useRef(false);
   const load = useCallback(
     () =>
       Promise.all([
-        supabase.rpc('get_order_public', { p_token: token }),
-        supabase.rpc('order_extras', { p_token: token }),
+        supabase.rpc("get_order_public", { p_token: token }),
+        supabase.rpc("order_extras", { p_token: token }),
       ]).then(([{ data, error }, x]) => {
         // a refresh that fails keeps the order on screen; only a first load that fails shows "Try again"
         if (error) setLoadErr(error);
@@ -217,7 +226,9 @@ export function OrderPage({ token }) {
   const openChat = () => {
     setChat(true);
     setTimeout(
-      () => chatRef.current && chatRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+      () =>
+        chatRef.current &&
+        chatRef.current.scrollIntoView({ block: "start", behavior: "smooth" }),
       50,
     );
   };
@@ -229,7 +240,7 @@ export function OrderPage({ token }) {
       openChat();
       return true;
     },
-    title: o && o.shop ? o.shop.name : 'ShopDesk',
+    title: o && o.shop ? o.shop.name : "ShopDesk",
   });
   const unread = inbox.unread;
   // the shop wrote while they were away: the chat opens with the page (new messages after that pop up instead)
@@ -240,23 +251,29 @@ export function OrderPage({ token }) {
     if (waiting > 0) setChat(true);
   }, [orderId, unread.loaded, waiting]);
   const seenKinds = unread.list
-    .filter((n) => n.order_id === orderId && n.kind !== 'message')
+    .filter((n) => n.order_id === orderId && n.kind !== "message")
     .map((n) => n.kind)
-    .join(',');
+    .join(",");
   useEffect(() => {
-    if (orderId && seenKinds) [...new Set(seenKinds.split(','))].forEach((k) => unread.markRead(orderId, k));
+    if (orderId && seenKinds)
+      [...new Set(seenKinds.split(","))].forEach((k) =>
+        unread.markRead(orderId, k),
+      );
   }, [orderId, seenKinds]);
   useEffect(() => {
-    if (chat && chatRef.current && window.location.hash === '#chat')
-      chatRef.current.scrollIntoView({ block: 'start' });
+    if (chat && chatRef.current && window.location.hash === "#chat")
+      chatRef.current.scrollIntoView({ block: "start" });
   }, [chat, orderId]);
   // Signed in? Save older orders from this device to the account. Only the account that placed an order can
   // say it's paid or received, so the page follows sign-in and sign-out (Supabase calls run just after the callback).
   useEffect(() => {
     const use = async (session) => {
-      setWho(session ? session.user.email : '');
+      setWho(session ? session.user.email : "");
       setUid(session ? session.user.id : null);
-      if (session) await supabase.rpc('claim_orders', { p_tokens: [token, ...myTokens()].slice(0, 50) });
+      if (session)
+        await supabase.rpc("claim_orders", {
+          p_tokens: [token, ...myTokens()].slice(0, 50),
+        });
       load();
     };
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
@@ -266,7 +283,7 @@ export function OrderPage({ token }) {
   }, [token, load]);
   async function act(fn, done) {
     setBusy(true);
-    setErr('');
+    setErr("");
     const { error } = await supabase.rpc(fn, { p_token: token });
     setBusy(false);
     if (error) setErr(errText(error));
@@ -283,17 +300,20 @@ export function OrderPage({ token }) {
   const status = o && o.status;
   useEffect(() => {
     if (!status) return;
-    supabase.rpc('order_money', { p_token: token }).then(({ data, error }) => {
+    supabase.rpc("order_money", { p_token: token }).then(({ data, error }) => {
       if (error || !data) return;
       setPay(data);
       if (data.shipment) setSh(data.shipment);
     });
   }, [token, status, o && o.amount_paid, o && o.delivery_fee, setSh]);
   // the courier's latest, when the delivery is on its way
-  const shipping = !!sh && status === 'out';
+  const shipping = !!sh && status === "out";
   const onlineOnly = !!pay && pay.online_only; // a ShopDesk Delivery order: paid online, never by transfer to the shop
   // the shop's own rider sharing their location
-  const [live] = useLiveRider({ token, on: status === 'out' && !sh && !!o && o.mode === 'delivery' });
+  const [live] = useLiveRider({
+    token,
+    on: status === "out" && !sh && !!o && o.mode === "delivery",
+  });
   useEffect(() => {
     if (!shipping) return undefined;
     refreshShip();
@@ -304,18 +324,27 @@ export function OrderPage({ token }) {
   useEffect(() => {
     const back = backFromPay(window.location.search);
     if (!back) return;
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.hash);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.hash,
+    );
     if (back.stopped) {
-      setErr("The payment wasn't finished. Nothing was taken. Try again when you're ready.");
+      setErr(
+        "The payment wasn't finished. Nothing was taken. Try again when you're ready.",
+      );
       return;
     }
     const ref = back.ref;
-    money('check', { reference: ref })
+    money("check", { reference: ref })
       .then((r) => {
         if (r.paid) {
           setJustPaid(true);
           kick();
-        } else setErr("We couldn't see that payment yet. If money left your account, it shows here shortly.");
+        } else
+          setErr(
+            "We couldn't see that payment yet. If money left your account, it shows here shortly.",
+          );
         load();
       })
       .catch((e) => setErr(e.message));
@@ -324,10 +353,16 @@ export function OrderPage({ token }) {
   const chosen = hows.includes(how) ? how : lastHow(hows);
   async function payOnline() {
     setPaying(true);
-    setErr('');
+    setErr("");
     keepHow(chosen);
     try {
-      const r = await money('pay', { token, how: chosen });
+      const r = await money("pay", { token, how: chosen });
+      // an earlier payment for this order went through: nothing more to pay
+      if (r.paid) {
+        setPaying(false);
+        load();
+        return;
+      }
       window.location.assign(r.url);
     } catch (e) {
       setErr(e.message);
@@ -340,7 +375,13 @@ export function OrderPage({ token }) {
   useEffect(() => {
     if (shopOf) rememberShop(shopOf.slug, shopOf.name);
   }, [shopOf]);
-  const tabs = <CustomerTabs active="orders" unread={inbox.count} shopNews={inbox.shopCount} />;
+  const tabs = (
+    <CustomerTabs
+      active="orders"
+      unread={inbox.count}
+      shopNews={inbox.shopCount}
+    />
+  );
   if (o === undefined)
     return (
       <Page back="/orders" tabs={tabs}>
@@ -356,69 +397,91 @@ export function OrderPage({ token }) {
       <Page back="/orders" tabs={tabs}>
         <div className="center">
           <h2>Order not found</h2>
-          <p className="note">Check the link. If you ordered with another email, sign in with that one.</p>
+          <p className="note">
+            Check the link. If you ordered with another email, sign in with that
+            one.
+          </p>
         </div>
       </Page>
     );
 
-  const pickup = o.mode === 'pickup';
-  const items = (o.items || []).map((i) => `${i.qty} × ${i.name}`).join(', ');
-  const feeWait = o.mode === 'delivery' && o.delivery_paid_by === 'customer' && o.delivery_fee == null;
+  const pickup = o.mode === "pickup";
+  const items = (o.items || []).map((i) => `${i.qty} × ${i.name}`).join(", ");
+  const feeWait =
+    o.mode === "delivery" &&
+    o.delivery_paid_by === "customer" &&
+    o.delivery_fee == null;
   const left = Math.max(0, o.to_pay - o.amount_paid);
-  const unpaid = o.status === 'awaiting' || o.status === 'part';
-  const late = o.status === 'out' && o.deliver_by && new Date(o.deliver_by) < new Date();
+  const unpaid = o.status === "awaiting" || o.status === "part";
+  const late =
+    o.status === "out" && o.deliver_by && new Date(o.deliver_by) < new Date();
   const canReceive =
-    o.status === 'out' ||
-    (o.status === 'paid' && pickup) ||
-    (o.status === 'delivered' && o.received_by !== 'customer');
+    o.status === "out" ||
+    (o.status === "paid" && pickup) ||
+    (o.status === "delivered" && o.received_by !== "customer");
   const headline = headlineFor(o, pickup, feeWait);
   const steps = [
-    { title: 'Order placed', at: o.created_at },
+    { title: "Order placed", at: o.created_at },
     { title: `Confirmed by ${o.shop.name}`, at: o.confirmed_at },
-    { title: 'Payment confirmed', at: o.paid_at },
+    { title: "Payment confirmed", at: o.paid_at },
     {
-      title: pickup ? 'Ready for pick-up' : 'On the way',
+      title: pickup ? "Ready for pick-up" : "On the way",
       at: o.out_at,
       extra: o.deliver_by
         ? pickup
-          ? `from ${whenText(o.deliver_by).replace(' by ', ', ')}`
+          ? `from ${whenText(o.deliver_by).replace(" by ", ", ")}`
           : `arriving ${whenText(o.deliver_by)}`
-        : '',
+        : "",
     },
     {
-      title: pickup ? 'Collected' : 'Delivered',
-      at: o.status === 'delivered' ? o.received_at || o.done_at : null,
+      title: pickup ? "Collected" : "Delivered",
+      at: o.status === "delivered" ? o.received_at || o.done_at : null,
       extra:
-        o.status === 'delivered'
-          ? o.received_by === 'customer'
-            ? 'you confirmed it'
-            : 'the shop marked it; please confirm'
-          : '',
+        o.status === "delivered"
+          ? o.received_by === "customer"
+            ? "you confirmed it"
+            : "the shop marked it; please confirm"
+          : "",
     },
   ];
   // ShopDesk Delivery: the courier's own steps take the place of "On the way" and "Delivered"
   if (sh && o.paid_at) {
-    const done = o.status === 'delivered';
-    const courierSteps = (sh.steps || []).map((s) => ({ title: s.status, at: s.at || o.out_at }));
-    steps.splice(3, 2, ...(courierSteps.length ? courierSteps : [{ title: `Booked with ${sh.courier}`, at: o.out_at }]));
+    const done = o.status === "delivered";
+    const courierSteps = (sh.steps || []).map((s) => ({
+      title: s.status,
+      at: s.at || o.out_at,
+    }));
+    steps.splice(
+      3,
+      2,
+      ...(courierSteps.length
+        ? courierSteps
+        : [{ title: `Booked with ${sh.courier}`, at: o.out_at }]),
+    );
     if (!courierSteps.some((s) => /deliver/i.test(s.title)))
       steps.push({
-        title: 'Delivered',
+        title: "Delivered",
         at: done ? o.received_at || o.done_at : null,
-        extra: done || !o.deliver_by ? '' : `arriving ${whenText(o.deliver_by)}`,
+        extra:
+          done || !o.deliver_by ? "" : `arriving ${whenText(o.deliver_by)}`,
       });
   }
-  const current = o.status === 'cancelled' ? -1 : steps.findIndex((s) => !s.at);
+  const current = o.status === "cancelled" ? -1 : steps.findIndex((s) => !s.at);
   // Orders from before accounts have no owner; anyone with the link can update those (the database still refuses shop accounts).
   const canAct = o.mine || !o.saved;
   // the transfer details and "I've sent the money" are for paying straight to the shop only
-  const payingOnline = onlineOnly || (!!pay && pay.online && canAct && chosen !== 'shop');
+  const payingOnline =
+    onlineOnly || (!!pay && pay.online && canAct && chosen !== "shop");
   const wantsCustomer =
-    o.status !== 'cancelled' && (canReceive || (unpaid && !feeWait && !o.customer_says_paid));
+    o.status !== "cancelled" &&
+    (canReceive || (unpaid && !feeWait && !o.customer_says_paid));
   const gate = wantsCustomer && !canAct && who !== undefined;
   const canComplain = o.can_report && !complaining && !o.report_block;
   // While it's on its way, who is bringing it sits under the latest step; "I got everything" sits under the last step.
-  const riderStep = o.status === 'out' && !pickup ? steps.map((s) => !!s.at).lastIndexOf(true) : -1;
+  const riderStep =
+    o.status === "out" && !pickup
+      ? steps.map((s) => !!s.at).lastIndexOf(true)
+      : -1;
   const receiveStep = canReceive && canAct ? steps.length - 1 : -1;
   const riderBox = sh ? (
     <CourierRider sh={sh} />
@@ -430,7 +493,11 @@ export function OrderPage({ token }) {
           <strong>{o.rider_name}</strong>
           <span className="sub">{o.rider_phone}</span>
         </div>
-        <a className="btn small" href={telLink(o.rider_phone)} style={{ textDecoration: 'none' }}>
+        <a
+          className="btn small"
+          href={telLink(o.rider_phone)}
+          style={{ textDecoration: "none" }}
+        >
           Call
         </a>
       </div>
@@ -439,26 +506,47 @@ export function OrderPage({ token }) {
   const receiveBox = (
     <div className="step-box">
       <span className="ask">
-        {o.status === 'delivered' ? 'Got everything?' : pickup ? 'Collected it?' : 'Got it?'}
+        {o.status === "delivered"
+          ? "Got everything?"
+          : pickup
+            ? "Collected it?"
+            : "Got it?"}
       </span>
-      <button className="btn" onClick={() => act('customer_received', 'Thanks! Enjoy.')} disabled={busy}>
+      <button
+        className="btn"
+        onClick={() => act("customer_received", "Thanks! Enjoy.")}
+        disabled={busy}
+      >
         I got everything
       </button>
       {canComplain && (
-        <button className="btn small ghost" onClick={() => setComplaining(true)}>
-          {late ? "It didn't arrive" : 'Something wrong?'}
+        <button
+          className="btn small ghost"
+          onClick={() => setComplaining(true)}
+        >
+          {late ? "It didn't arrive" : "Something wrong?"}
         </button>
       )}
     </div>
   );
   if (justPaid)
     return (
-      <Page title={o.shop.name} titleHref={'/' + o.shop.slug} back="/orders" tabs={tabs}>
+      <Page
+        title={o.shop.name}
+        titleHref={"/" + o.shop.slug}
+        back="/orders"
+        tabs={tabs}
+      >
         <PaidScreen o={o} pickup={pickup} onView={() => setJustPaid(false)} />
       </Page>
     );
   return (
-    <Page title={o.shop.name} titleHref={'/' + o.shop.slug} back="/orders" tabs={tabs}>
+    <Page
+      title={o.shop.name}
+      titleHref={"/" + o.shop.slug}
+      back="/orders"
+      tabs={tabs}
+    >
       {askFirst && o.pay_token && left > 0 && (
         <section className="card ask-first">
           <div className="row">
@@ -473,20 +561,23 @@ export function OrderPage({ token }) {
       <section className="card">
         <div className="row">
           <span className="order-id">
-            Order <span className="ocode">{o.code || '#' + o.order_id}</span>
+            Order <span className="ocode">{o.code || "#" + o.order_id}</span>
           </span>
           {late && <span className="chip owe">Running late</span>}
           {o.receipt && (
-            <button className="linkbtn rc-link" onClick={() => setShowReceipt(true)}>
+            <button
+              className="linkbtn rc-link"
+              onClick={() => setShowReceipt(true)}
+            >
               Receipt
             </button>
           )}
         </div>
         <h2 style={{ margin: 0 }}>{headline}</h2>
-        {o.status === 'cancelled' && (
+        {o.status === "cancelled" && (
           <p className="note">
-            {CANCELLED[o.cancel_reason] || 'Cancelled by the shop.'}
-            {o.cancel_note ? ` “${o.cancel_note}”` : ''}
+            {CANCELLED[o.cancel_reason] || "Cancelled by the shop."}
+            {o.cancel_note ? ` “${o.cancel_note}”` : ""}
           </p>
         )}
         <p className="note">{items}</p>
@@ -494,7 +585,7 @@ export function OrderPage({ token }) {
           <div className="o-extras">
             {o.discount > 0 && (
               <div className="o-off">
-                <span>{o.coupon ? 'Code ' + o.coupon : 'Discount'}</span>
+                <span>{o.coupon ? "Code " + o.coupon : "Discount"}</span>
                 <span className="num">−{naira(o.discount)}</span>
               </div>
             )}
@@ -506,18 +597,24 @@ export function OrderPage({ token }) {
             )}
           </div>
         )}
-        {pay && pay.delivery_by === 'shopdesk' && pay.courier && !sh && o.status !== 'cancelled' && (
-          <p className="note">Delivered by {pay.courier} with ShopDesk Delivery.</p>
-        )}
+        {pay &&
+          pay.delivery_by === "shopdesk" &&
+          pay.courier &&
+          !sh &&
+          o.status !== "cancelled" && (
+            <p className="note">
+              Delivered by {pay.courier} with ShopDesk Delivery.
+            </p>
+          )}
       </section>
 
       {gate &&
-        (who === '' ? (
+        (who === "" ? (
           <section className="card boxed">
             <SignIn
               compact
               title="Sign in to update this order"
-              path={'/o/' + token}
+              path={"/o/" + token}
               note="Use the email you ordered with."
             />
           </section>
@@ -534,8 +631,8 @@ export function OrderPage({ token }) {
         (feeWait || (pay && pay.wait) ? (
           <p className="note">
             {pay && pay.wait
-              ? 'The shop is picking your courier.'
-              : 'The shop is setting your delivery fee.'}
+              ? "The shop is picking your courier."
+              : "The shop is setting your delivery fee."}
           </p>
         ) : (
           <section className="card">
@@ -543,15 +640,26 @@ export function OrderPage({ token }) {
               <p className="note">
                 {canAct
                   ? "Paying online isn't available for this order right now. Message the shop."
-                  : 'This order is paid online by the person who placed it.'}
+                  : "This order is paid online by the person who placed it."}
               </p>
             )}
             {pay && pay.online && canAct && (
               <div className="pay-online">
-                <PayWith list={hows} value={chosen} onChange={setHow} disabled={paying} />
-                {chosen !== 'shop' && (
-                  <button className={'btn' + (paying ? ' busy' : '')} onClick={payOnline} disabled={paying}>
-                    {paying ? 'Opening payment…' : `Pay ${naira(left + serviceFee(pay))}`}
+                <PayWith
+                  list={hows}
+                  value={chosen}
+                  onChange={setHow}
+                  disabled={paying}
+                />
+                {chosen !== "shop" && (
+                  <button
+                    className={"btn" + (paying ? " busy" : "")}
+                    onClick={payOnline}
+                    disabled={paying}
+                  >
+                    {paying
+                      ? "Opening payment…"
+                      : `Pay ${naira(left + serviceFee(pay))}`}
                   </button>
                 )}
               </div>
@@ -566,7 +674,13 @@ export function OrderPage({ token }) {
                     </div>
                     <button
                       className="btn small"
-                      onClick={() => copyText(o.shop.account_number, setCopied, 'Account number copied.')}
+                      onClick={() =>
+                        copyText(
+                          o.shop.account_number,
+                          setCopied,
+                          "Account number copied.",
+                        )
+                      }
                     >
                       Copy
                     </button>
@@ -578,7 +692,9 @@ export function OrderPage({ token }) {
                     </div>
                     <button
                       className="btn small"
-                      onClick={() => copyText(String(left), setCopied, 'Amount copied.')}
+                      onClick={() =>
+                        copyText(String(left), setCopied, "Amount copied.")
+                      }
                     >
                       Copy
                     </button>
@@ -588,7 +704,12 @@ export function OrderPage({ token }) {
                       <div className="label">Transfer note (narration)</div>
                       <span className="acct">{o.code}</span>
                     </div>
-                    <button className="btn small" onClick={() => copyText(o.code, setCopied, 'Code copied.')}>
+                    <button
+                      className="btn small"
+                      onClick={() =>
+                        copyText(o.code, setCopied, "Code copied.")
+                      }
+                    >
                       Copy
                     </button>
                   </div>
@@ -608,10 +729,16 @@ export function OrderPage({ token }) {
             )}
             {!payingOnline &&
               (o.customer_says_paid ? (
-                <p className="ok">The shop is told. They confirm when it lands.</p>
+                <p className="ok">
+                  The shop is told. They confirm when it lands.
+                </p>
               ) : (
                 canAct && (
-                  <button className="btn ghost" onClick={() => act('customer_says_paid', '')} disabled={busy}>
+                  <button
+                    className="btn ghost"
+                    onClick={() => act("customer_says_paid", "")}
+                    disabled={busy}
+                  >
                     I've sent the money
                   </button>
                 )
@@ -629,12 +756,15 @@ export function OrderPage({ token }) {
                 disabled={busy}
                 onClick={() => {
                   setCancelling(false);
-                  act('customer_cancel', 'Cancelled.');
+                  act("customer_cancel", "Cancelled.");
                 }}
               >
                 Yes, cancel it
               </button>
-              <button className="btn small ghost" onClick={() => setCancelling(false)}>
+              <button
+                className="btn small ghost"
+                onClick={() => setCancelling(false)}
+              >
                 No
               </button>
             </div>
@@ -651,7 +781,7 @@ export function OrderPage({ token }) {
         <h2>Progress</h2>
         <ol className="timeline">
           {steps.map((s, i) => (
-            <li key={i} className={s.at ? 'done' : i === current ? 'now' : ''}>
+            <li key={i} className={s.at ? "done" : i === current ? "now" : ""}>
               <strong>{s.title}</strong>
               {s.at && <span className="sub">{atText(s.at)}</span>}
               {s.extra && <span className="sub">{s.extra}</span>}
@@ -662,7 +792,9 @@ export function OrderPage({ token }) {
         </ol>
       </section>
 
-      {o.can_report && o.report_block && !o.problem && <p className="note">{o.report_block}</p>}
+      {o.can_report && o.report_block && !o.problem && (
+        <p className="note">{o.report_block}</p>
+      )}
       {complaining && o.can_report && !o.report_block && (
         <ReportProblemForm
           orderId={o.order_id}
@@ -671,21 +803,39 @@ export function OrderPage({ token }) {
           onCancel={() => setComplaining(false)}
           onDone={() => {
             setComplaining(false);
-            setMsg('Sent. The shop has 48 hours to answer.');
+            setMsg("Sent. The shop has 48 hours to answer.");
             kick();
             load();
           }}
         />
       )}
-      {o.problem && <CustomerProblem p={o.problem} token={token} reload={load} setMsg={setMsg} />}
-      {o.mine && o.status === 'delivered' && <RateShop token={token} shopName={o.shop.name} slug={o.shop.slug} />}
+      {o.problem && (
+        <CustomerProblem
+          p={o.problem}
+          token={token}
+          reload={load}
+          setMsg={setMsg}
+        />
+      )}
+      {o.mine && o.status === "delivered" && (
+        <RateShop token={token} shopName={o.shop.name} slug={o.shop.slug} />
+      )}
 
       {o.mine && uid && <AlertsPrompt who="customer" userId={uid} />}
-      {showReceipt && o.receipt && <ReceiptSheet r={receiptFromOrderPage(o)} onClose={() => setShowReceipt(false)} />}
+      {showReceipt && o.receipt && (
+        <ReceiptSheet
+          r={receiptFromOrderPage(o)}
+          onClose={() => setShowReceipt(false)}
+        />
+      )}
 
       {o.mine && (o.can_chat || chat) && (
         <section className="card chat-card" ref={chatRef} id="chat">
-          <button className="chat-toggle" onClick={() => setChat(!chat)} aria-expanded={chat}>
+          <button
+            className="chat-toggle"
+            onClick={() => setChat(!chat)}
+            aria-expanded={chat}
+          >
             <strong>Chat with {o.shop.name}</strong>
             {!chat && unread.chats[o.order_id] > 0 && (
               <span className="badge">{unread.chats[o.order_id]}</span>
@@ -699,7 +849,7 @@ export function OrderPage({ token }) {
               canReport
               open={o.can_chat}
               payAccount={o.shop.account_number}
-              onSeen={() => unread.markRead(o.order_id, 'message')}
+              onSeen={() => unread.markRead(o.order_id, "message")}
             />
           )}
         </section>
@@ -707,14 +857,16 @@ export function OrderPage({ token }) {
 
       {!canReceive && canComplain && (
         <section className="card">
-          <p className="note">Something wrong? Report it until {atText(o.report_until)}.</p>
+          <p className="note">
+            Something wrong? Report it until {atText(o.report_until)}.
+          </p>
           <button className="btn ghost" onClick={() => setComplaining(true)}>
             Report a problem
           </button>
         </section>
       )}
 
-      {!o.mine && who === '' && !gate ? (
+      {!o.mine && who === "" && !gate ? (
         <p className="note" style={{ fontSize: 12 }}>
           <a href="/orders">Sign in</a> to see your orders.
         </p>
@@ -722,13 +874,17 @@ export function OrderPage({ token }) {
 
       <a
         className="btn ghost"
-        href={'/' + o.shop.slug}
-        style={{ textAlign: 'center', textDecoration: 'none' }}
+        href={"/" + o.shop.slug}
+        style={{ textAlign: "center", textDecoration: "none" }}
       >
         Order something else
       </a>
       <footer className="page-foot">
-        <button className="linkbtn" onClick={() => setReporting(!reporting)} aria-expanded={reporting}>
+        <button
+          className="linkbtn"
+          onClick={() => setReporting(!reporting)}
+          aria-expanded={reporting}
+        >
           Report this shop
         </button>
         <span aria-hidden="true">·</span>
@@ -741,8 +897,8 @@ export function OrderPage({ token }) {
           slug={o.shop.slug}
           token={token}
           code={o.code}
-          signedIn={who !== ''}
-          path={'/o/' + token}
+          signedIn={who !== ""}
+          path={"/o/" + token}
           done={() => setReporting(false)}
         />
       )}

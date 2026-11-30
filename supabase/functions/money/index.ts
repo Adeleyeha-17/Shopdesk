@@ -680,9 +680,10 @@ export async function payoutFor(sql, api, shop, via) {
 
 // The money in one payment: the customer pays the goods (and delivery) plus ShopDesk's fee plus the card fee (when the
 // customer pays it). The shop's share is exactly what it's owed; ShopDesk keeps the delivery part and the fees.
+// debt_part: what the shop owes back for a refund ShopDesk made for it, kept from its share this time.
 const totals = (r) => {
-  const fee = Number(r.fee || 0), service = Number(r.service || 0);
-  return { fee, service, total: r.amount + fee + service, shopShare: r.amount - r.delivery_part, ours: r.delivery_part + fee + service };
+  const fee = Number(r.fee || 0), service = Number(r.service || 0), debt = Number(r.debt_part || 0);
+  return { fee, service, total: r.amount + fee + service, shopShare: r.amount - r.delivery_part - debt, ours: r.delivery_part + debt + fee + service };
 };
 
 // Each gateway: start a payment (its page's address), and check one (paid kobo, or its status).
@@ -691,8 +692,9 @@ const GATE = {
     async start(sql, api, r, back, ref) {
       // With a test key there is no split: Paystack won't make subaccounts for a business it hasn't activated, and test
       // money never settles anyway. The whole test payment goes to ShopDesk's test balance.
-      const sub = api.testKey() ? null : await ensureSubaccount(sql, api, r.shop);
-      const { fee, service, total, ours } = totals(r);
+      const { fee, service, total, ours, shopShare } = totals(r);
+      // nothing for the shop this time (all of it covers what it owes): no split
+      const sub = api.testKey() || shopShare <= 0 ? null : await ensureSubaccount(sql, api, r.shop);
       const body = {
         email: r.email,
         amount: total * 100,
@@ -705,18 +707,21 @@ const GATE = {
         metadata: { order_id: r.order_id, shop: r.shop.slug, delivery_part: r.delivery_part, card_fee: fee, shopdesk_fee: service, cancel_action: SITE + back },
       };
       if (sub && ours > 0) body.transaction_charge = ours * 100;
-      return (await api.paystack('/transaction/initialize', body)).authorization_url;
+      return { url: (await api.paystack('/transaction/initialize', body)).authorization_url, split: !!sub };
     },
     async verify(api, ref) {
       const d = await api.paystack('/transaction/verify/' + encodeURIComponent(ref));
       if (d?.status !== 'success' || (d.currency && d.currency !== 'NGN')) return { status: d?.status || 'unknown' };
-      return { kobo: Number(d.amount) };
+      return { kobo: Number(d.amount), id: d.id ? String(d.id) : null };
+    },
+    async refund(api, p) {
+      await api.paystack('/refund', { transaction: p.reference, amount: p.refund_amount * 100 });
     },
   },
   monnify: {
     async start(sql, api, r, back, ref) {
-      const sub = api.testMode('monnify') ? null : await payoutFor(sql, api, r.shop, 'monnify');
       const { total, shopShare } = totals(r);
+      const sub = api.testMode('monnify') || shopShare <= 0 ? null : await payoutFor(sql, api, r.shop, 'monnify');
       const d = await api.monnify('/api/v1/merchant/transactions/init-transaction', {
         amount: total,
         customerName: 'ShopDesk customer',
@@ -731,18 +736,25 @@ const GATE = {
         // the shop gets exactly its share and pays none of Monnify's fee
         ...(sub && { incomeSplitConfig: [{ subAccountCode: sub, splitAmount: shopShare, feePercentage: 0, feeBearer: false }] }),
       });
-      return d.checkoutUrl;
+      return { url: d.checkoutUrl, split: !!sub };
     },
     async verify(api, ref) {
       const d = await api.monnify('/api/v2/merchant/transactions/query?paymentReference=' + encodeURIComponent(ref));
       if (String(d?.paymentStatus).toUpperCase() !== 'PAID' || (d.currencyCode && d.currencyCode !== 'NGN')) return { status: String(d?.paymentStatus || 'unknown').toLowerCase() };
-      return { kobo: Math.round(Number(d.amountPaid) * 100) };
+      return { kobo: Math.round(Number(d.amountPaid) * 100), id: d.transactionReference || null };
+    },
+    async refund(api, p) {
+      if (!p.gateway_id) throw new Error('no Monnify transaction reference');
+      await api.monnify('/api/v1/refunds/initiate-refund', {
+        transactionReference: p.gateway_id, refundReference: 'R' + p.reference, refundAmount: p.refund_amount,
+        refundReason: 'Paid twice or after the order closed', customerNote: 'Refund from ShopDesk',
+      });
     },
   },
   flutterwave: {
     async start(sql, api, r, back, ref) {
-      const sub = api.testMode('flutterwave') ? null : await payoutFor(sql, api, r.shop, 'flutterwave');
       const { total, shopShare } = totals(r);
+      const sub = api.testMode('flutterwave') || shopShare <= 0 ? null : await payoutFor(sql, api, r.shop, 'flutterwave');
       const d = await api.flutterwave('/payments', {
         tx_ref: ref,
         amount: total,
@@ -755,12 +767,16 @@ const GATE = {
         // flat_subaccount: the shop gets exactly its share; Flutterwave's fee comes out of ShopDesk's part
         ...(sub && { subaccounts: [{ id: sub, transaction_charge_type: 'flat_subaccount', transaction_charge: shopShare }] }),
       });
-      return d.link;
+      return { url: d.link, split: !!sub };
     },
     async verify(api, ref) {
       const d = await api.flutterwave('/transactions/verify_by_reference?tx_ref=' + encodeURIComponent(ref));
       if (d?.status !== 'successful' || (d.currency && d.currency !== 'NGN')) return { status: d?.status || 'unknown' };
-      return { kobo: Math.round(Number(d.amount) * 100) };
+      return { kobo: Math.round(Number(d.amount) * 100), id: d.id ? String(d.id) : null };
+    },
+    async refund(api, p) {
+      if (!p.gateway_id) throw new Error('no Flutterwave transaction id');
+      await api.flutterwave('/transactions/' + encodeURIComponent(p.gateway_id) + '/refund', { amount: p.refund_amount });
     },
   },
 };
@@ -771,7 +787,9 @@ export async function startPayment(sql, api, r, back, ref, via = 'paystack') {
   if (!g) throw say('Pick a way to pay.');
   await sql`update public.online_payments set provider = ${via} where reference = ${ref}`;
   try {
-    return { url: await g.start(sql, api, r, back, ref), reference: ref };
+    const s = await g.start(sql, api, r, back, ref);
+    await sql`update public.online_payments set split = ${!!s.split} where reference = ${ref}`;
+    return { url: s.url, reference: ref };
   } catch (e) {
     if (e instanceof Say) throw e;
     console.error(via + ' start: ' + e.message);
@@ -805,9 +823,42 @@ export async function confirmPayment(sql, api, ref) {
     throw say('Couldn’t check the payment yet. Refresh in a moment.');
   }
   if (!v.kobo) return { paid: false, status: v.status || 'unknown' };
+  if (v.id) await sql`update public.online_payments set gateway_id = ${v.id} where reference = ${ref} and gateway_id is null`;
   const r = (await sql`select public.money_paid(${ref}, ${v.kobo}::bigint) as r`)[0].r;
-  if (r.short) return { paid: false, status: 'short' }; // less than was due: you're told to refund it
+  if (r.refund > 0) await refund(sql, api, ref);
+  if (r.short) return { paid: false, status: 'short' }; // less than was due: it goes back and the order stays unpaid
   return { paid: true, order_id: r.order_id };
+}
+
+// Money that has to go back to the customer goes back through the gateway that took it. If that fails, you're alerted.
+export async function refund(sql, api, ref) {
+  const p = (await sql`select * from public.online_payments where reference = ${ref}`)[0];
+  if (!p || p.refund_status !== 'due' || !(p.refund_amount > 0)) return;
+  let ok = true, note = '';
+  try {
+    await GATE[p.provider].refund(api, p);
+  } catch (e) {
+    ok = false;
+    note = String(e.body?.message || e.message || 'refund failed').slice(0, 180);
+    console.error('refund ' + ref + ': ' + note);
+  }
+  await sql`select public.money_refund_result(${ref}, ${ok}, ${note || null})`;
+}
+
+// A payment already started for this order may have gone through (the customer pays, the page is slow, they tap Pay
+// again): check those first, so the same order is never paid twice.
+async function paidAlready(sql, api, where) {
+  const id = (await sql`select o.id from public.orders o where ${where}`)[0]?.id;
+  if (!id) return false;
+  const refs = (await sql`select public.money_open_refs(${id}) as r`)[0]?.r || [];
+  for (const ref of refs) {
+    try {
+      if ((await confirmPayment(sql, api, ref)).paid) return true;
+    } catch (e) {
+      console.error('check ' + ref + ': ' + e.message);
+    }
+  }
+  return false;
 }
 
 // ---------- Requests ----------
@@ -915,6 +966,7 @@ const ACTIONS = {
     if (!/^[0-9a-f-]{36}$/i.test(token)) throw say('Order not found.');
     const where = sql`o.public_token = ${token}::uuid`;
     const ways = body.via ? [await gatewayFor(sql, api, body.via, where)] : await gatewaysFor(sql, api, where, 'Order not found.');
+    if (await paidAlready(sql, api, where)) return { paid: true };
     const ref = 'SD' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomUUID().slice(0, 8).toUpperCase();
     const r = await asUser(sql, uid, (tx) => one(tx`select public.money_start_payment(${token}::uuid, ${ref}) as r`));
     return startFirst(sql, api, r, '/o/' + token, ref, ways, body.how);
@@ -928,6 +980,7 @@ const ACTIONS = {
     const where = sql`o.pay_token = ${pay}::uuid`;
     const bad = 'This pay link isn’t right. Ask for a new one.';
     const ways = body.via ? [await gatewayFor(sql, api, body.via, where, bad)] : await gatewaysFor(sql, api, where, bad);
+    if (await paidAlready(sql, api, where)) return { paid: true };
     const ref = 'SD' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomUUID().slice(0, 8).toUpperCase();
     const r = (await sql`select public.money_start_link_payment(${pay}::uuid, ${ref}, ${uid || null}::uuid) as r`)[0].r;
     return startFirst(sql, api, r, '/pay/' + pay, ref, ways, body.how);

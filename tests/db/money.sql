@@ -45,18 +45,42 @@ reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000003';
 select money_start_payment(:'tok', 'SDTEST-0001');
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
 select r->>'amount', r->>'delivery_part', r->>'fee', r->>'service', r->>'email', r->'shop'->>'bank' from money_start_payment(:'tok', 'SDTEST-0002') r;
-\echo M7 too little is kept as short (you get one alert to refund it), and so is the amount without the fees; the right amount marks the order paid with what was due, once (expect short twice, 1 alert, then 22200, then already):
-select money_paid('SDTEST-0002', 100);
-select money_paid('SDTEST-0002', 2220000);
-reset role; select count(*) from notifications where user_id = 'c9000000-0000-4000-8000-000000000009' and kind = 'money';
+\echo M7 too little: the order stays unpaid and it all goes back (refund 1, then nothing more), and so for the amount without the fees; the right amount marks the order paid with what was due, once (expect refund 1, refund 0, then 22200, then already):
+select money_paid('SDTEST-0002', 100)->>'refund';
+select money_paid('SDTEST-0002', 2220000)->>'refund';
 select money_paid('SDTEST-0002', 2269100)->>'credited';
 select money_paid('SDTEST-0002', 2269100)->>'already';
 reset role; select status, amount_paid, (select method from payments where order_id = :oid) from orders where id = :oid;
-\echo M7b a second payment for the paid order: nothing more is credited, you are told to refund it and the customer hears the money is coming back (expect 0, 1, the alert):
-reset role; insert into online_payments (reference, order_id, shop_id, amount, provider) select 'SDTEST-0099', id, shop_id, 22200, 'flutterwave' from orders where id = :oid;
-select money_paid('SDTEST-0099', 2220000)->>'credited';
-select count(*) from notifications where user_id = 'c9000000-0000-4000-8000-000000000009' and kind = 'money' and title = 'Payment to refund';
+\echo M7b a second payment for the paid order: nothing more is credited and all of it goes back; the shop owes back the share it got (expect 0, 22200, due, 20000 and the message to the shop):
+reset role; insert into online_payments (reference, order_id, shop_id, amount, delivery_part, provider, split) select 'SDTEST-0099', id, shop_id, 22200, 2200, 'flutterwave', true from orders where id = :oid;
+select r->>'credited', r->>'refund' from money_paid('SDTEST-0099', 2220000) r;
+select refund_status from online_payments where reference = 'SDTEST-0099';
+select amount from shop_debts where reference = 'SDTEST-0099';
+select body from shop_messages where shop_id = (select shop_id from orders where id = :oid) order by id desc limit 1;
+\echo M7c the refund went through: the customer is told; one that fails alerts you instead (expect the customer alert, then the admin alert):
+select money_refund_result('SDTEST-0099', true);
 select title || '|' || body from notifications where order_id = :oid and kind = 'refund';
+select money_refund_result('SDTEST-0002', false, 'Insufficient balance');
+select title from notifications where user_id = 'c9000000-0000-4000-8000-000000000009' and title like 'Refund failed%';
+\echo M7d money for an order cancelled for not being paid: it comes back on and is paid when the stock is still there; otherwise it all goes back (expect 8, cancelled, refund 0, paid|true|2, then a refund of 50000 and still cancelled):
+reset role; select stock from products where id = :'bag';
+set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
+select place_order('moneybags', '{"name":"Ada Obi","phone":"08035556666","mode":"pickup"}', jsonb_build_array(jsonb_build_object('product_id', :'bag', 'qty', 2)))->>'token' as tok2 \gset
+select place_order('moneybags', '{"name":"Ada Obi","phone":"08035556666","mode":"pickup"}', jsonb_build_array(jsonb_build_object('product_id', :'bag', 'qty', 5)))->>'token' as tok3 \gset
+reset role; select id as o2 from orders where public_token = :'tok2' \gset
+select id as o3 from orders where public_token = :'tok3' \gset
+insert into online_payments (reference, order_id, shop_id, amount, provider) select 'SDLATE-0002', id, shop_id, items_total, 'flutterwave' from orders where id = :o2;
+insert into online_payments (reference, order_id, shop_id, amount, provider) select 'SDLATE-0003', id, shop_id, items_total, 'flutterwave' from orders where id = :o3;
+update orders set created_at = now() - interval '3 days' where id in (:o2, :o3);
+select tidy() >= 0 \g /dev/null
+select status from orders where id = :o2;
+update products set stock = stock - 4 where id = :'bag';
+select r->>'refund' from money_paid('SDLATE-0002', 2000000) r;
+select status || '|' || (cancel_reason is null) || '|' || (select stock from products where id = :'bag') from orders where id = :o2;
+select r->>'refund' from money_paid('SDLATE-0003', 5000000) r;
+select status from orders where id = :o3;
+update products set stock = 8 where id = :'bag';
+update receipt_emails set sent_at = now() where order_id in (:o2, :o3);
 \echo M8 booking needs every item packed; then the order goes out with the courier:
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';
 select money_book_info(:oid);

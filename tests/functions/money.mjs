@@ -89,7 +89,8 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname === '/v3/accounts/resolve') return body.account_number === '2012345678' && body.account_bank === '50211'
       ? reply({ account_number: body.account_number, account_name: 'ADA OKAFOR' }) : reply(null, 400, { message: 'Sorry, that account number is invalid' });
     if (u.pathname === '/v3/payments') return reply({ link: 'https://checkout.flutterwave.com/v3/hosted/pay/abc' });
-    if (u.pathname === '/v3/transactions/verify_by_reference') return reply({ status: gw.flutterwave ? 'successful' : 'pending', amount: gw.flutterwave || 0, currency: 'NGN' });
+    if (u.pathname === '/v3/transactions/verify_by_reference') return reply({ id: 'FLW' + u.searchParams.get('tx_ref'), status: gw.flutterwave ? 'successful' : 'pending', amount: gw.flutterwave || 0, currency: 'NGN' });
+    if (/^\/v3\/transactions\/[^/]+\/refund$/.test(u.pathname)) return gw.refundFail ? reply(null, 400, { message: 'Insufficient balance' }) : reply({ status: 'completed', amount_refunded: body.amount });
   }
   return new Response('{}', { status: 404 });
 }
@@ -293,6 +294,41 @@ gw.flutterwave = fInit.amount;
 r = await post({ event: 'charge.completed', data: { tx_ref: fInit.tx_ref } }, null, 'flutterwave', { 'verif-hash': 'hush' });
 row = (await sql`select status, provider from online_payments where reference = ${fInit.tx_ref}`)[0];
 check('when Flutterwave confirms the payment, the order is paid', row.status === 'paid' && row.provider === 'flutterwave', row);
+// the customer had opened a second payment for the same order, and it went through too
+await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, fee, service, provider, split)
+  select 'SDDOUBLE-0001', order_id, shop_id, amount, delivery_part, fee, service, 'flutterwave', true from online_payments where reference = ${fInit.tx_ref}`;
+r = await post({ event: 'charge.completed', data: { tx_ref: 'SDDOUBLE-0001' } }, null, 'flutterwave', { 'verif-hash': 'hush' });
+const fRefund = calls.filter((c) => /\/v3\/transactions\/FLWSDDOUBLE-0001\/refund$/.test(c.url)).pop()?.body;
+row = (await sql`select refund_status, refund_amount from online_payments where reference = 'SDDOUBLE-0001'`)[0];
+let debt = (await sql`select amount, recovered, cleared_at from shop_debts where shop_id = ${shop.id}`)[0];
+let told = (await sql`select count(*)::int n from notifications where kind = 'refund' and title = 'Refund on its way' and order_id = (select order_id from online_payments where reference = 'SDDOUBLE-0001')`)[0].n;
+check('paid twice: all of the second payment goes back to the customer by itself, they are told, and the shop owes back the share it got',
+  fRefund?.amount === fInit.amount && row.refund_status === 'done' && row.refund_amount === fInit.amount && debt?.amount === 15000 && told === 1, { fRefund, row, debt, told });
+const t3b = await newOrder();
+r = await post({ action: 'pay', token: t3b, via: 'flutterwave' }, 'cust');
+const fInit2 = calls.filter((c) => c.url.endsWith('/v3/payments')).pop()?.body;
+check('the shop’s next sale covers what it owes: none of this one goes to the shop', r.url && !fInit2.subaccounts, fInit2);
+gw.flutterwave = fInit2.amount;
+r = await post({ action: 'check', reference: fInit2.tx_ref }, null);
+debt = (await sql`select amount, recovered, cleared_at from shop_debts where shop_id = ${shop.id}`)[0];
+const said = (await sql`select body from shop_messages where shop_id = ${shop.id} order by id desc limit 1`)[0]?.body || '';
+check('once paid, the debt is cleared and the shop is told', r.paid && debt.recovered === 15000 && debt.cleared_at && /You owe nothing now/.test(said), { r, debt, said });
+const t3c = await newOrder();
+r = await post({ action: 'pay', token: t3c, via: 'flutterwave' }, 'cust');
+const ref3c = r.reference;
+r = await post({ action: 'pay', token: t3c, via: 'flutterwave' }, 'cust');
+check('tapping Pay again after the first payment went through opens no second payment', r.paid === true && !r.url, r);
+row = (await sql`select status from online_payments where reference = ${ref3c}`)[0];
+check('… and the first payment marks the order paid', row.status === 'paid', row);
+await sql`insert into online_payments (reference, order_id, shop_id, amount, provider) select 'SDDOUBLE-0002', order_id, shop_id, amount, 'flutterwave' from online_payments where reference = ${ref3c}`;
+gw.refundFail = true;
+r = await post({ event: 'charge.completed', data: { tx_ref: 'SDDOUBLE-0002' } }, null, 'flutterwave', { 'verif-hash': 'hush' });
+row = (await sql`select refund_status from online_payments where reference = 'SDDOUBLE-0002'`)[0];
+const alert = (await sql`select body from notifications n join online_payments p on p.reference = 'SDDOUBLE-0002' where n.user_id = ${ADMIN} and n.title = 'Refund failed: do it by hand' and n.created_at >= p.created_at`).map((x) => x.body);
+check('if the refund fails (no balance), you are alerted to do it by hand', row.refund_status === 'failed' && alert.length === 1, { row, alert });
+gw.refundFail = false;
+gw.flutterwave = fInit.amount;
+await sql`update orders set created_at = created_at - interval '2 minutes' where shop_id = ${shop.id}`; // past the 10-orders-a-minute limit
 const t4 = await newOrder();
 r = await post({ action: 'pay', token: t4, via: 'monnify' }, 'cust');
 check('the shop’s Monnify payout account is made once, not for every payment', calls.filter((c) => c.url.endsWith('/api/v1/sub-accounts')).length === subsBefore, null);
@@ -321,8 +357,11 @@ const mCard = calls.filter((c) => c.url.endsWith('/init-transaction')).pop()?.bo
 row = (await sql`select provider from online_payments where reference = ${mCard.paymentReference}`)[0];
 check('when Paystack is down, the payment moves to Monnify by itself, card and USSD only', r.url && mCard.paymentReference === r.reference && mCard.paymentMethods.join() === 'CARD,USSD' && row.provider === 'monnify', { r, mCard, row });
 await asAdmin({ pay_gateways: ['paystack'] });
-r = await post({ action: 'pay', token: t7, how: 'card' }, 'cust');
+await sql`update orders set status = 'cancelled' where public_token = ${t7}::uuid`;
+const t7b = await newOrder();
+r = await post({ action: 'pay', token: t7b, how: 'card' }, 'cust');
 check('with every gateway down, the customer is told to pay the shop straight', /isn.t working right now|Paystack isn.t working/.test(r.error || ''), r);
+await sql`update orders set status = 'cancelled' where public_token = ${t7b}::uuid`;
 gw.paystackDown = false;
 
 // ---------- Fez beside Shipbubble ----------
