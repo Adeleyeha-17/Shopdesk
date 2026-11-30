@@ -38,9 +38,9 @@ select money_save_quotes(:oid, '[{"courier_id":"dellyman","service_code":"dellym
 select money_pick_quote(:oid, 'madeup', 'madeup');
 select money_pick_quote(:oid, 'dellyman', 'dellyman')->>'name';
 reset role; select delivery_fee, delivery_by, confirmed_at is not null from orders where id = :oid;
-\echo M5 the order page: it can be paid online, with ShopDesk Delivery, and the customer sees the card fee and the ShopDesk fee on top (expect 441 and 50):
+\echo M5 the order page: it can be paid online, with ShopDesk Delivery, and the customer sees the card fee and the ShopDesk fee on top (expect 540 and 50):
 set role anon; select m->>'online', m->>'delivery_by', m->>'courier', coalesce(m->>'shipment', 'none'), m->>'fee', m->>'service' from order_money(:'tok') m;
-\echo M6 only the customer can start paying; they pay goods and delivery plus both fees, and the delivery part goes to ShopDesk (expect an error, then 22200, 2200, 441 and 50):
+\echo M6 only the customer can start paying; they pay goods and delivery plus both fees, and the delivery part goes to ShopDesk (expect an error, then 22200, 2200, 540 and 50):
 reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000003';
 select money_start_payment(:'tok', 'SDTEST-0001');
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
@@ -48,8 +48,8 @@ select r->>'amount', r->>'delivery_part', r->>'fee', r->>'service', r->>'email',
 \echo M7 too little: the order stays unpaid and it all goes back (refund 1, then nothing more), and so for the amount without the fees; the right amount marks the order paid with what was due, once (expect refund 1, refund 0, then 22200, then already):
 select money_paid('SDTEST-0002', 100)->>'refund';
 select money_paid('SDTEST-0002', 2220000)->>'refund';
-select money_paid('SDTEST-0002', 2269100)->>'credited';
-select money_paid('SDTEST-0002', 2269100)->>'already';
+select money_paid('SDTEST-0002', 2279000)->>'credited';
+select money_paid('SDTEST-0002', 2279000)->>'already';
 reset role; select status, amount_paid, (select method from payments where order_id = :oid) from orders where id = :oid;
 \echo M7b a second payment for the paid order: nothing more is credited and all of it goes back; the shop owes back the share it got (expect 0, 22200, due, 20000 and the message to the shop):
 reset role; insert into online_payments (reference, order_id, shop_id, amount, delivery_part, provider, split) select 'SDTEST-0099', id, shop_id, 22200, 2200, 'flutterwave', true from orders where id = :oid;
@@ -114,7 +114,7 @@ select confirm_payment(:oid2);
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002'; select customer_says_paid(:'tok2');
 reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
 select money_start_payment(:'tok2', 'SDTEST-0004')->>'fee';
-select money_paid('SDTEST-0004', 1375700)->>'credited';
+select money_paid('SDTEST-0004', 1379700)->>'credited';
 reset role; update order_items set packed = true where order_id = :oid2;
 set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000001';
 select hand_to_rider(:oid2, 'Musa', '08031234567', now() + interval '1 day');
@@ -141,14 +141,14 @@ select money_pick_quote(:oid3, 'gig', 'gig-std')->>'price';
 select delivery_fee is null, delivery_by, confirmed_at is not null from orders where id = :oid3;
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
 select r->>'amount', r->>'delivery_part', r->>'fee' from money_start_payment(:'tok3', 'SDTEST-0003') r;
-select money_paid('SDTEST-0003', 1030500)->>'credited';
+select money_paid('SDTEST-0003', 1032200)->>'credited';
 select amount, kind, note like 'ShopDesk Delivery for %' from money_out where shop_id = (select id from shops where slug = 'moneybags');
 \echo M16 ShopDesk Delivery is paid online, so Pay online cannot be switched off while it is on (expect an error):
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000009';
 select admin_save_settings('{"online_pay_on": false}');
 \echo M14 nobody calls the payment steps from the app directly (expect permission denied):
 set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
-select money_paid('SDTEST-0002', 2269100);
+select money_paid('SDTEST-0002', 2279000);
 select * from online_payments;
 reset role;
 select admin_save_settings('{"online_pay_on": false, "delivery_on": false}') from (select set_config('request.jwt.claim.sub', 'c9000000-0000-4000-8000-000000000009', false)) x;

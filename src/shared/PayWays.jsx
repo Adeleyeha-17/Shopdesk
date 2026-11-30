@@ -36,14 +36,30 @@ export function keepHow(v) {
   }
 }
 
+// The card or transfer fee added on top so that what's left after the gateway's charges is base: whichever is higher,
+// Paystack's (1.5% + ₦100, the ₦100 waived under ₦2,500, at most ₦2,000) or Flutterwave's (2% at most ₦2,000, plus 7.5% VAT,
+// plus ₦50 stamp duty from ₦10,000), worked out again when the fee takes the total past ₦2,500 or ₦10,000. The same sums
+// as the database's online_fee, in whole numbers so both round alike.
+export function onlineFee(base) {
+  if (!(base > 0)) return 0;
+  let f = 0;
+  for (let i = 0; i < 3; i++) {
+    const p1 = Math.ceil((base * 1000) / 985);
+    const paystack = base + f < 2500 && p1 < 2500 ? p1 - base : Math.min(Math.ceil(((base + 100) * 1000) / 985) - base, 2000);
+    const f1 = Math.ceil((base * 10000) / 9785);
+    const f2 = Math.ceil(((base + 50) * 10000) / 9785);
+    const flutterwave = base + f < 10000 && f1 < 10000 ? f1 - base : f2 <= 100000 ? f2 - base : 2200;
+    f = Math.max(paystack, flutterwave);
+  }
+  return f;
+}
+
 // What a customer paying online pays in all (the same sums as the database's order_money): ShopDesk's fee, plus the
 // card fee when the customer pays it. p: checkout_pay.
 export function onlineTotal(due, p) {
   if (!p || due <= 0) return due;
   const base = due + (p.service || 0);
-  const fee =
-    p.fee_by !== 'customer' ? 0 : Math.ceil(base / 0.985) < 2500 ? Math.ceil(base / 0.985) - base : Math.min(Math.ceil((base + 100) / 0.985) - base, 2000);
-  return base + fee;
+  return base + (p.fee_by !== 'customer' ? 0 : onlineFee(base));
 }
 
 // Back from the payment page: the payment reference it added to the address, and whether the customer stopped.

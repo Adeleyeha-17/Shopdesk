@@ -16,12 +16,12 @@ psql:money.sql:38: ERROR:  Get the courier prices again.
 CONTEXT:  PL/pgSQL function money_pick_quote(bigint,text,text) line N at RAISE
 Dellyman
 2200|shopdesk|t
-M5 the order page: it can be paid online, with ShopDesk Delivery, and the customer sees the card fee and the ShopDesk fee on top (expect 441 and 50):
-true|shopdesk|Dellyman|none|441|50
-M6 only the customer can start paying; they pay goods and delivery plus both fees, and the delivery part goes to ShopDesk (expect an error, then 22200, 2200, 441 and 50):
+M5 the order page: it can be paid online, with ShopDesk Delivery, and the customer sees the card fee and the ShopDesk fee on top (expect 540 and 50):
+true|shopdesk|Dellyman|none|540|50
+M6 only the customer can start paying; they pay goods and delivery plus both fees, and the delivery part goes to ShopDesk (expect an error, then 22200, 2200, 540 and 50):
 psql:money.sql:45: ERROR:  Sign in with the account that placed this order.
 CONTEXT:  PL/pgSQL function money_start_payment(uuid,text) line N at RAISE
-22200|2200|441|50|payer@example.com|OPay
+22200|2200|540|50|payer@example.com|OPay
 M7 too little: the order stays unpaid and it all goes back (refund 1, then nothing more), and so for the amount without the fees; the right amount marks the order paid with what was due, once (expect refund 1, refund 0, then 22200, then already):
 1
 0
@@ -72,7 +72,7 @@ psql:money.sql:113: ERROR:  The customer pays this order online. It shows as pai
 CONTEXT:  PL/pgSQL function confirm_payment(bigint,text,integer) line N at RAISE
 psql:money.sql:114: ERROR:  Pay this order online on this page.
 CONTEXT:  PL/pgSQL function customer_says_paid(uuid) line N at RAISE
-307
+347
 13400
 psql:money.sql:120: ERROR:  Book the courier for this order.
 CONTEXT:  PL/pgSQL function hand_to_rider(bigint,text,text,timestamp with time zone) line N at RAISE
@@ -89,7 +89,7 @@ psql:money.sql:139: ERROR:  Delivery costs more than this order. Cancel it, or s
 CONTEXT:  PL/pgSQL function money_pick_quote(bigint,text,text) line N at RAISE
 3400
 t|shopdesk|t
-10000|3400|255
+10000|3400|272
 10000
 3400|transport|t
 M16 ShopDesk Delivery is paid online, so Pay online cannot be switched off while it is on (expect an error):

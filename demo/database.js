@@ -3,6 +3,7 @@
 // closely enough for a demo. Nothing is sent anywhere; changes stay in this browser.
 import { demo } from './runtime.js';
 import { PHOTOS } from './photos.js';
+import { onlineFee } from '../src/shared/PayWays.jsx';
 
 export const configured = true;
 export const privacyEmail = '';
@@ -1190,11 +1191,9 @@ const SHIP_STEPS = [
   ['in_transit', 'On the way'],
   ['completed', 'Delivered'],
 ];
-// ShopDesk's fee on each online payment, and Paystack's fee, both added on top for the customer who pays online
+// ShopDesk's fee on each online payment, and the card or transfer fee, both added on top for the customer who pays online
 // (online_service_fee and online_fee in the real database)
 const SERVICE = 50;
-const onlineFee = (b) =>
-  b <= 0 ? 0 : Math.ceil(b / 0.985) < 2500 ? Math.ceil(b / 0.985) - b : Math.min(Math.ceil((b + 100) / 0.985) - b, 2000);
 const deliveryOn = () => !S.money_off;
 const shipmentOf = (o) => (S.shipments || []).find((x) => x.order_id === o.id) || null;
 const shipView = (sh) => ({

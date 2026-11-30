@@ -5,9 +5,10 @@
 //
 // Paying online: the customer pays once. The goods money settles straight into the shop's own bank account (a Paystack
 // subaccount made from the bank details the shop already gave), and when the order goes with ShopDesk Delivery, the delivery
-// fee goes to ShopDesk's account in the same payment. ShopDesk never holds a shop's money. Paystack's fee and ShopDesk's
-// small fee are added on top for the customer (Admin can change who pays Paystack's fee), so the shop gets the full amount.
-// Leave Paystack's own "pass fees to customers" setting off: the fee is already added here.
+// fee goes to ShopDesk's account in the same payment. ShopDesk never holds a shop's money. The card fee (enough for
+// Paystack's or Flutterwave's, see online_fee) and ShopDesk's small fee are added on top for the customer (Admin can change
+// who pays the card fee), so the shop gets the full amount. Leave Paystack's "pass fees to customers" off, and set
+// Flutterwave's Transaction fees to "Charge me for this": the fee is already added here.
 // ShopDesk Delivery: ShopDesk has the courier accounts (Fez, Shipbubble) and pays couriers from its wallets there. A shop
 // gets prices from every courier whose keys are in and picks one; each courier collects from the shop's own address.
 //

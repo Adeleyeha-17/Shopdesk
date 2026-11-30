@@ -149,12 +149,12 @@ r = await post({ action: 'pay', token: tok }, 'shop');
 check('only the customer can pay', /Sign in with the account/.test(r.error || ''), r);
 r = await post({ action: 'pay', token: tok }, 'cust');
 const testInit = calls.filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
-check('with a test key, the whole payment goes to ShopDesk (no split)', r.url && testInit.amount === 1766500 && !testInit.subaccount && !testInit.transaction_charge && !calls.some((c) => c.url.includes('/subaccount')), testInit);
+check('with a test key, the whole payment goes to ShopDesk (no split)', r.url && testInit.amount === 1773200 && !testInit.subaccount && !testInit.transaction_charge && !calls.some((c) => c.url.includes('/subaccount')), testInit);
 const payTok = (await sql`select pay_token from orders where public_token = ${tok}::uuid`)[0].pay_token;
 r = await post({ action: 'paylink', pay: payTok }, null);
 let linkInit = calls.filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
 check('someone else pays with the pay link without signing in or typing an email, and comes back to the pay link page',
-  r.url && /^paid\d+@shopdesk\.com\.ng$/.test(linkInit.email) && linkInit.amount === 1766500 && linkInit.callback_url.endsWith('/pay/' + payTok), linkInit);
+  r.url && /^paid\d+@shopdesk\.com\.ng$/.test(linkInit.email) && linkInit.amount === 1773200 && linkInit.callback_url.endsWith('/pay/' + payTok), linkInit);
 r = await post({ action: 'paylink', pay: payTok }, 'admin');
 linkInit = calls.filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
 check('a signed-in payer gets the Paystack receipt at their account email', r.url && linkInit.email === 'edge-admin@example.com', linkInit);
@@ -165,15 +165,15 @@ r = await post({ action: 'pay', token: tok }, 'cust');
 ENV.PAYSTACK_SECRET_KEY = 'sk_test_abc';
 const init = calls.filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
 check('paying returns the Paystack page', r.url === 'https://checkout.paystack.com/abc' && /^SD/.test(r.reference), r);
-// 17,250 due: the customer pays ShopDesk's ₦50 and Paystack's fee (₦365) on top; ShopDesk's share is delivery plus both,
+// 17,250 due: the customer pays ShopDesk’s ₦50 and the card fee (₦432, enough for Flutterwave’s too) on top; ShopDesk's share is delivery plus both,
 // and Paystack takes its fee from ShopDesk's share, so the shop gets its 15,000 in full
-check('goods to the shop subaccount, delivery and the card fee to ShopDesk', init.subaccount === 'ACCT_shop1' && init.amount === 1766500 && init.transaction_charge === 266500 && init.bearer === 'account', init);
+check('goods to the shop subaccount, delivery and the card fee to ShopDesk', init.subaccount === 'ACCT_shop1' && init.amount === 1773200 && init.transaction_charge === 273200 && init.bearer === 'account', init);
 const psFee = Math.min(Math.ceil(init.amount * 0.015) + 10000, 200000);
 check('after Paystack takes its fee, ShopDesk still has the delivery fee and its own fee', init.transaction_charge - psFee >= 230000, psFee);
 const sub = calls.find((c) => c.url.endsWith('/subaccount'));
 check('with the live key, the subaccount uses the shop bank details', sub.body.settlement_bank === '999992' && sub.body.account_number === '0123456780', sub.body);
 
-paidKobo = 1766500;
+paidKobo = 1773200;
 const ev = JSON.stringify({ event: 'charge.success', data: { reference: r.reference, amount: paidKobo } });
 let h = await post(ev, null, 'paystack', { 'x-paystack-signature': 'nope' });
 check('a webhook with a bad signature is refused', h.status === 401, h);
@@ -288,6 +288,10 @@ const fInit = calls.filter((c) => c.url.endsWith('/v3/payments')).pop()?.body;
 check('Flutterwave: a payout account for the shop bank account, and exactly its share goes to it',
   r.url && fSub?.account_number === '0123456780' && fSub.account_bank === '999992' && fSub.business_email === 'edge-shop@example.com' && fInit.subaccounts?.[0].id === 'RS_1'
   && fInit.subaccounts[0].transaction_charge_type === 'flat_subaccount' && fInit.subaccounts[0].transaction_charge === 15000 && fInit.redirect_url.endsWith('/o/' + t3), { fSub, fInit });
+// Flutterwave takes 2% (at most ₦2,000) plus 7.5% VAT, and ₦50 stamp duty from ₦10,000, all from ShopDesk's part
+const flwCost = Math.min(fInit.amount * 0.02, 2000) * 1.075 + (fInit.amount >= 10000 ? 50 : 0);
+check('after Flutterwave’s fee, VAT and stamp duty, ShopDesk still has its own ₦50',
+  fInit.amount - 15000 - flwCost >= 50, { amount: fInit.amount, flwCost });
 r = await post({ event: 'charge.completed', data: { tx_ref: fInit.tx_ref } }, null, 'flutterwave', { 'verif-hash': 'wrong' });
 check('a Flutterwave message without the secret hash is refused', r.status === 401, r);
 gw.flutterwave = fInit.amount;
