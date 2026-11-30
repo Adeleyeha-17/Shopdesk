@@ -29,6 +29,9 @@ import { PayWith, howsFor, lastHow, keepHow, onlineTotal } from '../shared/PayWa
 import { VerifiedTick } from '../shared/VerifiedTick.jsx';
 
 // "₦8,000 ₦9,500": the price to pay, with the old one crossed out during a sale
+// an address that already says where it is near (saved with a landmark before)
+const LANDMARK = /\b(near|opposite|beside|behind|after|before|close to|by)\b/i;
+
 function Price({ x }) {
   return (
     <>
@@ -279,7 +282,7 @@ export function ShopPage({ slug, step = 'shop' }) {
   const [picking, setPicking] = useState(null); // the product whose sheet is open (its details, or its sizes)
   const [find, setFind] = useState(''); // search this shop's products
   const [inSearch, setInSearch] = useState(false); // the search box is being used
-  const [form, setForm] = useState({ name: '', phone: '', mode: 'delivery', address: '', area: '', note: '', payer: 'me' });
+  const [form, setForm] = useState({ name: '', phone: '', mode: 'delivery', address: '', area: '', landmark: '', note: '', payer: 'me' });
   const [how, setHow] = useState(''); // how the customer pays: bank app, card, or straight to the shop
   const [cp, setCp] = useState(null); // checkout_pay: can this shop be paid online, and ShopDesk's fee
   useEffect(() => {
@@ -521,7 +524,7 @@ export function ShopPage({ slug, step = 'shop' }) {
   );
   // returning customers see their saved details in one line, with Change; first-timers fill them in
   const detailsForm = editDetails || !(saved && saved.name && saved.phone);
-  const addrForm = editAddr || !(form.address && (addrs.length || (saved && saved.address)));
+  const addrForm = editAddr || !(form.address && (addrs.length || (saved && saved.address))) || (form.mode === 'delivery' && !LANDMARK.test(form.address));
 
   async function applyCode() {
     const c = codeIn.replace(/\s/g, '').toUpperCase();
@@ -558,16 +561,30 @@ export function ShopPage({ slug, step = 'shop' }) {
       setMsg('Add your phone number.');
       return;
     }
-    if (form.mode === 'delivery' && form.address.trim().length < 3) {
-      setEditAddr(true);
-      setMsg('Add your delivery address, or choose pick-up.');
-      return;
+    // a rider has to find them: a full address, the area, and a landmark (a saved address may already have one)
+    const street = form.address.trim();
+    const marked = LANDMARK.test(street);
+    if (form.mode === 'delivery') {
+      const why =
+        street.length < 8 || street.split(/\s+/).length < 2
+          ? 'Add your full address: house number, street and area.'
+          : !form.area
+            ? 'Pick your area.'
+            : !marked && form.landmark.trim().length < 3
+              ? 'Add a landmark near you so the rider can find you.'
+              : '';
+      if (why) {
+        setEditAddr(true);
+        setMsg(why);
+        return;
+      }
     }
+    const address = form.mode !== 'delivery' || marked ? street : (street + (LANDMARK.test(form.landmark) ? ', ' : ', near ') + form.landmark.trim()).slice(0, 160);
     setBusy(true);
     setMsg('');
     const { data, error } = await supabase.rpc('place_order', {
       p_slug: slug,
-      p_customer: { ...form, source: sourceFor(slug), ...(coupon && off > 0 ? { coupon: coupon.code } : {}) },
+      p_customer: { ...form, address, source: sourceFor(slug), ...(coupon && off > 0 ? { coupon: coupon.code } : {}) },
       p_items: items,
     });
     setBusy(false);
@@ -1054,6 +1071,18 @@ export function ShopPage({ slug, step = 'shop' }) {
                     }}
                     placeholder="House number, street and area"
                   />
+                  {!LANDMARK.test(form.address) && (
+                    <>
+                      <label htmlFor="cMark">Landmark near you</label>
+                      <input
+                        id="cMark"
+                        value={form.landmark}
+                        maxLength={60}
+                        onChange={(e) => setForm((f) => ({ ...f, landmark: e.target.value }))}
+                        placeholder="e.g. opposite GTBank, beside the mosque"
+                      />
+                    </>
+                  )}
                   <span className="area-line">
                     {form.area ? (
                       <>

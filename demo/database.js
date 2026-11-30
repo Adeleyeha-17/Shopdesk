@@ -286,7 +286,7 @@ function seedData() {
     id: CUSTOMER.id,
     name: 'Funmi Adebayo',
     phone: '0800 000 0123',
-    address: 'Flat 4, 12 Adeola Odeku Street, Victoria Island',
+    address: 'Flat 4, 12 Adeola Odeku Street, Victoria Island, near Eko Hotel',
     area: 'Victoria Island',
     joined: 300,
     weight: 0,
@@ -790,7 +790,7 @@ function seedData() {
   const addrRows = custRows
     .filter((c) => c.address)
     .map((c) => ({ id: uuid(), user_id: c.user_id, address: c.address, area: c.area || '', used_at: iso(now - DAY), created_at: iso(now - 30 * DAY) }));
-  addrRows.push({ id: uuid(), user_id: CUSTOMER.id, address: '3rd floor, 14 Admiralty Way, Lekki Phase 1', area: 'Lekki Phase 1',
+  addrRows.push({ id: uuid(), user_id: CUSTOMER.id, address: '3rd floor, 14 Admiralty Way, Lekki Phase 1, opposite Mega Plaza', area: 'Lekki Phase 1',
     used_at: iso(now - 9 * DAY), created_at: iso(now - 60 * DAY) });
   const coupons = [
     { id: 1, shop_id: shop.id, code: 'BF15', kind: 'percent', value: 15, min_total: 5000, max_uses: 100, active: true, created_at: iso(now - DAY),

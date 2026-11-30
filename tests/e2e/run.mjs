@@ -302,6 +302,7 @@ await step('checkout offers the saved addresses to pick from; a new address read
   await p.locator('.area-row:has-text("Yaba")').click();
   await p.locator('.area-sheet').waitFor({ state: 'detached' });
   expect((await p.locator('.area-line').innerText()).includes('Yaba'), 'the picked area is not shown');
+  await p.locator('#cMark').fill('beside Access Bank');
 });
 
 await step('placing an order shows the order code and waits for the shop', async () => {
