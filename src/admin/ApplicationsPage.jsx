@@ -173,8 +173,10 @@ function VerifyRow({ c, load, say }) {
         <dd>
           <strong>{c.account_name}</strong> · {c.bank}
         </dd>
-        <dt>Matches if</dt>
-        <dd>the ID shows the same names, in any order</dd>
+        <dt>Name on ID (they typed)</dt>
+        <dd>{c.id_name || "Not given"}</dd>
+        <dt>Check</dt>
+        <dd>the photo shows exactly these names</dd>
       </dl>
       <div className="v-pics">
         {pic(c.id_photo, "ID card")}

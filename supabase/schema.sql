@@ -898,6 +898,8 @@ alter table public.shops add column if not exists verify_note text not null defa
 alter table public.shops add column if not exists verified_at timestamptz;
 alter table public.shops add column if not exists verify_sent_at timestamptz;
 alter table public.shops add column if not exists id_photo text;
+-- the owner's full name as typed from their ID; it must be the same names as the bank account's
+alter table public.shops add column if not exists id_name text;
 alter table public.shops add column if not exists selfie_photo text;
 grant update (banner, banner_until) on public.shops to authenticated;
 
@@ -4323,7 +4325,17 @@ create policy verify_photos_admin_delete on storage.objects for delete to authen
   using (bucket_id = 'verify-photos' and public.is_admin());
 
 -- the shop sends its two photos
-create or replace function public.submit_verification(p_id_photo text, p_selfie text) returns void
+-- The same names, spelt the same, none missing or extra (the order can differ: IDs and banks list them differently).
+create or replace function public.name_key(t text) returns text
+language sql immutable set search_path = public as $$
+  select coalesce(string_agg(w, ' ' order by w), '') from regexp_split_to_table(upper(regexp_replace(coalesce(t, ''), '[^A-Za-z]+', ' ', 'g')), ' ') w where w <> '';
+$$;
+create or replace function public.same_names(a text, b text) returns boolean
+language sql immutable set search_path = public as $$
+  select public.name_key(a) <> '' and public.name_key(a) = public.name_key(b);
+$$;
+drop function if exists public.submit_verification(text, text);
+create or replace function public.submit_verification(p_id_photo text, p_selfie text, p_id_name text) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.shops; v_dir text;
 begin
@@ -4332,19 +4344,23 @@ begin
   if v.verify_status = 'verified' then raise exception 'Your shop is already verified.'; end if;
   if v.verify_status = 'pending' then raise exception 'We are already checking your shop.'; end if;
   if char_length(trim(coalesce(v.account_name, ''))) = 0 then raise exception 'Add your bank account first.'; end if;
+  if char_length(trim(coalesce(p_id_name, ''))) < 3 then raise exception 'Type your full name as it is on your ID.'; end if;
+  -- strict: the names on the ID are the bank account's names
+  if not public.same_names(p_id_name, v.account_name) then
+    raise exception 'The name on your ID must be your bank account name, %. Use a bank account in the name on your ID.', v.account_name; end if;
   v_dir := v.id::text || '/';
   -- a photo of the ID is all that's asked for (p_selfie is no longer sent; kept so older apps still work)
   if coalesce(p_id_photo, '') not like v_dir || '%' or (p_selfie is not null and (p_selfie not like v_dir || '%' or p_id_photo = p_selfie)) then
     raise exception 'Add a photo of your ID.';
   end if;
-  update public.shops set verify_status = 'pending', verify_note = '', verify_sent_at = now(), id_photo = p_id_photo, selfie_photo = p_selfie
+  update public.shops set verify_status = 'pending', verify_note = '', verify_sent_at = now(), id_photo = p_id_photo, selfie_photo = p_selfie, id_name = left(trim(p_id_name), 120)
   where id = v.id;
   -- a new shop: this is when it goes to ShopDesk for approval
   if v.status = 'pending' then perform public.notify_admins('new_shop', 'New shop waiting', v.name, '/admin#applications');
   else perform public.notify_admins('verify', 'Shop to verify', v.name, '/admin#applications'); end if;
 end $$;
-revoke all on function public.submit_verification(text, text) from public, anon;
-grant execute on function public.submit_verification(text, text) to authenticated;
+revoke all on function public.submit_verification(text, text, text) from public, anon;
+grant execute on function public.submit_verification(text, text, text) to authenticated;
 
 -- new shops waiting for approval and where their ID check is: none (not sent), pending, verified or rejected
 create or replace function public.admin_application_checks() returns jsonb
@@ -4362,7 +4378,7 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'Not allowed.'; end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'slug', s.slug, 'status', s.status, 'owner_email', u.email,
-      'bank', s.bank, 'account_name', s.account_name, 'sent_at', s.verify_sent_at, 'id_photo', s.id_photo, 'selfie_photo', s.selfie_photo) order by s.verify_sent_at)
+      'bank', s.bank, 'account_name', s.account_name, 'sent_at', s.verify_sent_at, 'id_photo', s.id_photo, 'selfie_photo', s.selfie_photo, 'id_name', s.id_name) order by s.verify_sent_at)
     from public.shops s left join auth.users u on u.id = s.owner_id where s.verify_status = 'pending'), '[]'::jsonb);
 end $$;
 

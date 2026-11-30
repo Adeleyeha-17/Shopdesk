@@ -845,6 +845,11 @@ await step('a new shop owner can sign up, type a link name with a dash, have the
   expect(await v.locator('button:has-text("Send my shop for approval")').isDisabled(), 'it can be sent without photos');
   await v.locator('input[type=file]').setInputFiles(photo);
   await v.locator('.v-tile.set img').first().waitFor();
+  // strict: the name on the ID must be the bank account's names
+  await v.locator('#vName').fill('Ada Grace Okafor');
+  await v.locator('.err:has-text("isn’t your bank account name, ADA OKAFOR")').waitFor();
+  expect(await v.locator('button:has-text("Send my shop for approval")').isDisabled(), 'a name that does not match can be sent');
+  await v.locator('#vName').fill('Okafor Ada');
   await v.locator('button:has-text("Send my shop for approval")').click();
   await see('Waiting for approval');
 });
@@ -1097,6 +1102,7 @@ await step('a shop gets verified: a photo of the ID, no selfie, sent; the tick s
   await v.locator('input[type=file]').setInputFiles(photo);
   await v.locator('.v-tile.set img').first().waitFor();
   expect(!(await v.locator('button.v-tile:has-text("Selfie")').count()), 'a selfie is still asked for');
+  await v.locator('#vName').fill('Bimpe Adeyemi');
   await v.locator('button:has-text("Send")').click();
   await see('Checking your shop');
   await p.locator('.card.v-done').waitFor({ timeout: 4000 }).catch(() => {});

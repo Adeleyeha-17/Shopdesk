@@ -2225,13 +2225,16 @@ const RPC = {
     return deskJson(m);
   },
   // verification: in the demo, ShopDesk checks the photos straight away and the tick shows a few seconds later
-  submit_verification: ({ p_id_photo, p_selfie }) => {
+  submit_verification: ({ p_id_photo, p_selfie, p_id_name }) => {
     const s = myShop();
     if (!s) fail('Set up your shop first.');
     if (s.verify_status === 'verified') fail('Your shop is already verified.');
     if (s.verify_status === 'pending') fail('We are already checking your shop.');
     if (!s.account_name) fail('Add your bank account first.');
     if (!p_id_photo || p_id_photo === p_selfie) fail('Add a photo of your ID.');
+    const key = (t) => String(t || '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(/\s+/).filter(Boolean).sort().join(' ');
+    if (!key(p_id_name) || key(p_id_name) !== key(s.account_name))
+      fail(`The name on your ID must be your bank account name, ${s.account_name}. Use a bank account in the name on your ID.`);
     Object.assign(s, { verify_status: 'pending', verify_note: '', verify_sent_at: nowIso() });
     setTimeout(() => {
       if (s.verify_status !== 'pending') return;

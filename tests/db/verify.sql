@@ -24,15 +24,20 @@ select verify_photo_access(:'bisi' || 'id.jpg', true);
 select verify_photo_access(:'chi' || 'id.jpg', true);
 
 \echo V3 photos from another shop or the same photo twice are refused (expect 2 errors):
-select submit_verification(:'chi' || 'id.jpg', :'bisi' || 'me.jpg');
-select submit_verification(:'bisi' || 'id.jpg', :'bisi' || 'id.jpg');
+select submit_verification(:'chi' || 'id.jpg', :'bisi' || 'me.jpg', 'BISI ADE');
+select submit_verification(:'bisi' || 'id.jpg', :'bisi' || 'id.jpg', 'BISI ADE');
+\echo V3b strict: the name typed from the ID must be the bank account names; a missing or extra name or a different spelling is refused, the order can differ (expect 3 errors, then t):
+select submit_verification(:'bisi' || 'id.jpg', null, 'BISI');
+select submit_verification(:'bisi' || 'id.jpg', null, 'Bisi Grace Ade');
+select submit_verification(:'bisi' || 'id.jpg', null, 'Bisy Ade');
+select same_names('ADE, Bisi', 'BISI ADE');
 
 \echo V4 sent: waiting, you hear about it, it cannot be sent twice, no more photos can be added (expect pending, the alert, an error, f):
-select submit_verification(:'bisi' || 'id.jpg', :'bisi' || 'me.jpg');
+select submit_verification(:'bisi' || 'id.jpg', null, 'Ade Bisi');
 reset role; select verify_status from shops where slug = 'bisiwears';
 select kind || '|' || title || '|' || body || '|' || url from notifications where user_id = '7e510000-0000-4000-8000-000000000009' and kind = 'verify';
 set role authenticated;
-select submit_verification(:'bisi' || 'id.jpg', :'bisi' || 'me.jpg');
+select submit_verification(:'bisi' || 'id.jpg', null, 'Ade Bisi');
 select verify_photo_access(:'bisi' || 'id2.jpg', true);
 
 \echo V5 shops cannot see the list, decide or read the photos; you can (expect an error, an error, f, then 1 and t):
@@ -51,7 +56,7 @@ select body from shop_messages where shop_id = :'bid' order by id desc limit 1;
 
 \echo V7 sent again and approved: the tick shows, no photos kept, not twice (expect true, t, an error):
 set role authenticated; set request.jwt.claim.sub = '7e510000-0000-4000-8000-000000000001';
-select submit_verification(:'bisi' || 'id3.jpg', :'bisi' || 'me3.jpg');
+select submit_verification(:'bisi' || 'id3.jpg', :'bisi' || 'me3.jpg', 'Bisi Ade');
 set request.jwt.claim.sub = '7e510000-0000-4000-8000-000000000009';
 select admin_verify_shop(:'bid', true) \g /dev/null
 select get_storefront('bisiwears')->'shop'->>'verified';

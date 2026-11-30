@@ -14,7 +14,7 @@ set request.jwt.claim.sub = 'dddddddd-0000-4000-8000-000000000002';
 insert into shops (owner_id, name, slug, bank, account_number, account_name, whatsapp, sells, location) values (auth.uid(), 'Femi Phones', 'femiphones', 'OPay', '0123456782', 'FEMI D', '08000000003', 'Phones', 'Ikeja');
 \echo C1 you hear about a new shop once its owner sends a photo of their ID (no selfie), not before (expect 0, then 1 new_shop alert for Femi Phones):
 reset role; select count(*) from notifications where user_id = '33333333-3333-3333-3333-333333333333' and kind = 'new_shop';
-set role authenticated; select submit_verification(my_shop_id() || '/id.jpg', null);
+set role authenticated; select submit_verification(my_shop_id() || '/id.jpg', null, 'Femi D');
 reset role; select count(*) from notifications where user_id = '33333333-3333-3333-3333-333333333333' and kind = 'new_shop' and body = 'Femi Phones';
 update shops set status = 'active', verify_status = 'none' where slug in ('tola', 'femiphones');
 select id as gown from products where name = 'Ankara gown' \gset
