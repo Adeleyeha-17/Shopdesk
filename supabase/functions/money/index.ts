@@ -903,7 +903,9 @@ async function gatewaysFor(sql, api, where, missing) {
   const t = (await sql`select s.pay_test, st.pay_gateways from public.orders o join public.shops s on s.id = o.shop_id
     cross join public.settings st where ${where} and st.id = 1`)[0];
   if (!t) throw say(missing);
-  const on = t.pay_test ? GATEWAYS : GATEWAYS.filter((g) => (t.pay_gateways || ['paystack']).includes(g));
+  const picked = GATEWAYS.filter((g) => (t.pay_gateways || ['paystack']).includes(g));
+  // a test shop can use every gateway, but the ones Admin has switched on come first
+  const on = t.pay_test ? [...picked, ...GATEWAYS.filter((g) => !picked.includes(g))] : picked;
   const ways = on.filter((g) => api.modeOf(g) && (!api.testMode(g) || t.pay_test));
   if (!ways.length) throw say('Paying online isn’t on yet. Pay by transfer for now.');
   return ways;
