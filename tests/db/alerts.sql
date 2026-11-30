@@ -64,7 +64,7 @@ set role authenticated;
 select save_cart('tolukicks', '{}'::jsonb);
 reset role; select count(*) from saved_carts;
 
-\echo A8 Monday summary: last week 2 orders for 40000 against 20000 the week before; best seller named; once a week (expect 1, the alert, 0):
+\echo A8 Monday summary: last week 2 orders for 40000 against 20000 the week before; best seller named; once a week (expect t, the alert, 0):
 delete from orders where shop_id = (select id from shops where slug = 'tolukicks');
 select (date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as monday \gset
 insert into orders (shop_id, customer_id, customer_name, customer_phone, mode, items_total, delivery_paid_by, status, amount_paid, paid_at)
@@ -75,7 +75,7 @@ select o.id, :'shoe', 'Air runner', 30000, 1 from orders o where o.items_total =
 insert into order_items (order_id, product_id, name, price, qty)
 select o.id, :'sock', 'Sock pack', 2000, 5 from orders o where o.items_total in (10000, 20000) and o.customer_id::text like 'a1e70000%';
 delete from notifications where user_id::text like 'a1e70000%';
-select shop_summaries(9, 1);
+select shop_summaries(9, 1) > 0; -- other test shops may get theirs too
 select kind || '|' || title || '|' || body || '|' || url from notifications where user_id = 'a1e70000-0000-4000-8000-000000000001';
 select shop_summaries(10, 1);
 
@@ -84,14 +84,14 @@ delete from shop_nudges where shop_id = (select id from shops where slug = 'tolu
 select shop_summaries(9, 2);
 select shop_summaries(14, 1);
 
-\echo A10 slower sales: 20000 by now last week, 5000 so far; the alert and the Sales card say so; once a week (expect 1, the alert, true, 0):
+\echo A10 slower sales: 20000 by now last week, 5000 so far; the alert and the Sales card say so; once a week (expect t, the alert, the pace, 0):
 delete from orders where shop_id = (select id from shops where slug = 'tolukicks');
 insert into orders (shop_id, customer_id, customer_name, customer_phone, mode, items_total, delivery_paid_by, status, amount_paid, paid_at)
 select s.id, 'a1e70000-0000-4000-8000-000000000002', 'Femi', '08031234567', 'pickup', t, 'vendor', 'paid', t, at
 from shops s, (values (20000, :'monday'::timestamptz - interval '7 days' + (now() - :'monday'::timestamptz) / 2), (5000, now() - interval '1 minute')) v(t, at)
 where s.slug = 'tolukicks';
 delete from notifications where user_id::text like 'a1e70000%';
-select shop_summaries(12, 3);
+select shop_summaries(12, 3) > 0;
 select kind || '|' || title || '|' || body || '|' || url from notifications where user_id = 'a1e70000-0000-4000-8000-000000000001';
 set role authenticated; set request.jwt.claim.sub = 'a1e70000-0000-4000-8000-000000000001';
 select (sales_pace()->>'so_far') || '|' || (sales_pace()->>'last') || '|' || (sales_pace()->>'sale_on');

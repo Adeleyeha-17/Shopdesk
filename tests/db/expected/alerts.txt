@@ -25,15 +25,15 @@ A6b once theyve ordered from the shop, the old cart doesnt come back (expect {})
 A7 an emptied cart is forgotten (expect 0):
 
 0
-A8 Monday summary: last week 2 orders for 40000 against 20000 the week before; best seller named; once a week (expect 1, the alert, 0):
-1
+A8 Monday summary: last week 2 orders for 40000 against 20000 the week before; best seller named; once a week (expect t, the alert, 0):
+t
 weekly|Your week: ₦40,000|2 orders, up 100%. Best seller: Sock pack.|/#sales
 0
 A9 not on other days or hours (expect 0, 0):
 0
 0
-A10 slower sales: 20000 by now last week, 5000 so far; the alert and the Sales card say so; once a week (expect 1, the alert, true, 0):
-1
+A10 slower sales: 20000 by now last week, 5000 so far; the alert and the Sales card say so; once a week (expect t, the alert, the pace, 0):
+t
 slow_sales|Sales are slower this week|₦5,000 so far, ₦20,000 by now last week.|/#sales
 5000|20000|false
 0

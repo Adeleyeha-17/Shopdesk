@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const copy = path.join(os.tmpdir(), 'shopdesk-money-' + process.pid + '.mjs');
 fs.writeFileSync(copy, fs.readFileSync(path.join(here, '../../supabase/functions/money/index.ts'), 'utf8')
   .replace("'npm:postgres@3.4.5'", JSON.stringify(import.meta.resolve('postgres'))));
-const { handle, bankCode, nubanOk, likelyBanks } = await import(pathToFileURL(copy).href);
+const { handle, bankCode, nubanOk, likelyBanks, stateIn } = await import(pathToFileURL(copy).href);
 fs.unlinkSync(copy);
 
 const sql = postgres({ database: process.env.TEST_DB || 'shopdesk_test', max: 3, onnotice: () => {} });
@@ -68,6 +68,17 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname === '/api/v1/merchant/transactions/init-transaction') return ok({ checkoutUrl: 'https://sandbox.sdk.monnify.com/checkout/xyz' });
     if (u.pathname === '/api/v2/merchant/transactions/query') return ok({ paymentStatus: gw.monnify ? 'PAID' : 'PENDING', amountPaid: gw.monnify || 0, currencyCode: 'NGN' });
   }
+  if (u.host === 'apisandbox.fezdelivery.co') {
+    const ok = (o) => new Response(JSON.stringify({ status: 'Success', description: 'ok', ...o }));
+    if (u.pathname === '/v1/user/authenticate') return ok({ authDetails: { authToken: 'fz-token', expireToken: '2099-01-01 00:00:00' }, orgDetails: { 'secret-key': 'fz-secret' } });
+    if (init.headers?.Authorization !== 'Bearer fz-token' || init.headers?.['secret-key'] !== 'fz-secret') return new Response('{"status":"Error","description":"Organization Secret Key is Required"}', { status: 401 });
+    if (u.pathname === '/v1/order/cost') return ok({ cost: { state: body.state, cost: 2000 }, vat: { vatAmount: 150, vatPercent: 7.5 }, surcharge: { hasSurcharge: true, totalAmount: 200 }, totalCost: 2350 });
+    if (u.pathname === '/v1/order' && init.method === 'POST') return new Response(JSON.stringify({ status: 'Success', description: 'Order Successfully Created', orderNos: { [body[0].uniqueID]: 'FZ12345678' } }), { status: 201 });
+    if (u.pathname === '/v1/order/track/FZ12345678') return ok({ order: { orderNo: 'FZ12345678', orderStatus: fz.status },
+      history: [{ orderStatus: 'Picked-Up', statusCreationDate: '2030-01-02 10:00:00', statusDescription: 'Picked up from the shop' },
+        { orderStatus: 'Pending Pick-Up', statusCreationDate: '2030-01-02 08:00:00', statusDescription: 'Order created' }] });
+    if (u.pathname === '/v1/webhooks/store') return ok({ data: { webhook: body.webhook } });
+  }
   if (u.host === 'api.flutterwave.com') {
     if (u.pathname === '/v3/banks/NG') return reply([{ code: '999992', name: 'OPay' }, { code: '50211', name: 'Kuda Bank' }]);
     if (u.pathname === '/v3/subaccounts') return reply({ id: 9530, subaccount_id: 'RS_1' });
@@ -76,6 +87,7 @@ async function fakeFetch(url, init = {}) {
   }
   return new Response('{}', { status: 404 });
 }
+const fz = { status: 'Picked-Up' }; // what the fake Fez says about the order
 const gw = { monnify: 0, flutterwave: 0 }; // what the fake Monnify and Flutterwave say was paid (₦), 0: not paid
 let paidKobo = 0;
 const env = (k) => ENV[k];
@@ -299,6 +311,65 @@ await asAdmin({ pay_gateways: ['paystack'] });
 r = await post({ action: 'pay', token: t7, how: 'card' }, 'cust');
 check('with every gateway down, the customer is told to pay the shop straight', /isn.t working right now|Paystack isn.t working/.test(r.error || ''), r);
 gw.paystackDown = false;
+
+// ---------- Fez beside Shipbubble ----------
+check('the state is read from an address: a named state wins, then a known town',
+  stateIn('2, Agbesanmi Street, Akute Undertaking, Akute, Ogun State') === 'Ogun' && stateIn('3 Admiralty Way, Lekki Phase 1') === 'Lagos'
+  && stateIn('Plot 5, Wuse 2') === 'FCT' && stateIn('Lagos-Ibadan Expressway, Mowe') === 'Ogun' && stateIn('12 Aba Road, Port Harcourt') === 'Rivers'
+  && stateIn('Somewhere far away') === null, null);
+Object.assign(ENV, { SHIPBUBBLE_API_KEY: 'sb_sandbox_xyz', FEZ_USER_ID: 'G-1234', FEZ_PASSWORD: 'fz-pass' });
+await asAdmin({ online_pay_on: true, delivery_on: true, delivery_margin: 200, pay_gateways: ['paystack'] });
+await sql`update shops set pay_test = false where id = ${shop.id}`;
+const fezOrder = () => sql.begin(async (tx) => {
+  await tx`select set_config('request.jwt.claim.sub', ${CUST}, true)`;
+  await tx`set local role authenticated`;
+  return (await tx`select place_order('edgeshop', ${sql.json({ name: 'Bola', phone: '08035556666', mode: 'delivery', address: '3 Admiralty Way, Lekki Phase 1', area: 'Lekki' })},
+    ${sql.json([{ product_id: prod.id, qty: 2 }])})->>'token' as t`)[0].t;
+});
+const f1 = await fezOrder();
+const [fo] = await sql`select id from orders where public_token = ${f1}`;
+r = await post({ action: 'quote', order: fo.id }, 'shop');
+check('with Fez test keys, a real shop only gets Shipbubble prices', r.list?.length === 2 && !r.list.some((q) => q.courier_id === 'fez'), r);
+await sql`update shops set pay_test = true where id = ${shop.id}`;
+r = await post({ action: 'quote', order: fo.id }, 'shop');
+const fq = r.list?.find((q) => q.courier_id === 'fez');
+const fcost = calls.filter((c) => c.url.endsWith('/v1/order/cost')).pop()?.body;
+check('a test shop gets Fez beside the Shipbubble couriers, priced with VAT and surcharge, margin added, rounded',
+  r.list?.length === 3 && fq?.name === 'Fez Delivery' && fq.price === 2550 && fq.eta_text === 'Within 1–2 days' && r.list[0].courier_id === 'kwik' && r.list[0].cheapest, r.list);
+check('Fez is asked for Lagos to Lagos, with the parcel weight', fcost?.state === 'Lagos' && fcost.pickUpState === 'Lagos' && fcost.weight === 1, fcost);
+check('Fez signs in once and sends its token and secret key', calls.filter((c) => c.url.endsWith('/v1/user/authenticate')).length === 1, null);
+r = await post({ action: 'pick', order: fo.id, courier_id: 'fez', service_code: 'door' }, 'shop');
+check('picking Fez sets the fee', r.price === 2550 && r.name === 'Fez Delivery', r);
+await sql`update order_items set packed = true where order_id = ${fo.id}`;
+const [due] = await sql`select items_total + delivery_fee as due from orders where id = ${fo.id}`;
+await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, fee, service, status, paid_at) values ('SDFEZTEST-1', ${fo.id}, ${shop.id}, ${due.due}, 2550, 0, 0, 'paid', now())`;
+await sql`update orders set status = 'paid', amount_paid = ${due.due}, paid_at = now() where id = ${fo.id}`;
+r = await post({ action: 'book', order: fo.id }, 'shop');
+const fb = calls.filter((c) => c.url.endsWith('/v1/order')).pop()?.body?.[0];
+check('booking Fez collects from the shop address, with the shop as the sender', r.courier === 'Fez Delivery'
+  && fb?.pickUpAddress === '5 Herbert Macaulay Way, Yaba, Lagos' && fb.pickUpState === 'Lagos' && fb.recipientState === 'Lagos'
+  && fb.thirdparty === 'true' && fb.senderName === 'Edge Shoes' && fb.senderPhone === '08031112222' && fb.recipientPhone === '08035556666'
+  && fb.valueOfItem === '30000' && fb.uniqueID === fb.BatchID, { r, fb });
+let [fs1] = await sql`select o.status, o.rider_name, sh.provider, sh.sb_order, sh.cost, sh.price from orders o join shipments sh on sh.order_id = o.id where o.id = ${fo.id}`;
+check('the order goes out with Fez, and the shipment remembers it is Fez', fs1?.status === 'out' && fs1.rider_name === 'Fez Delivery' && fs1.provider === 'fez'
+  && fs1.sb_order === 'FZ12345678' && fs1.cost === 2350 && fs1.price === 2550, fs1);
+await sql`update shipments set updated_at = now() - interval '5 minutes' where order_id = ${fo.id}`;
+r = await post({ action: 'track', token: f1 }, null);
+check('tracking asks Fez and keeps its steps in order', r.shipment?.status === 'picked_up' && r.shipment.steps?.length === 2 && r.shipment.steps[0].status === 'Order created', r);
+fz.status = 'Delivered';
+h = await post({ orderNumber: 'NOT-OURS', status: 'Delivered' }, null, 'fez');
+check('a Fez message about an order ShopDesk doesn’t know is ignored', h.ok, h);
+h = await post({ orderNumber: 'FZ12345678', status: 'Delivered' }, null, 'fez');
+[fs1] = await sql`select status from orders where id = ${fo.id}`;
+check('Fez’s webhook is checked with Fez, then the order is delivered', h.ok && fs1.status === 'delivered', fs1);
+r = await post({ action: 'status' }, 'admin');
+check('Admin sees Fez’s keys, and Fez is told where to send updates', r.fez?.set && r.fez.mode === 'test' && r.fez.hook
+  && calls.some((c) => c.url.endsWith('/v1/webhooks/store') && c.body.webhook === 'https://x.supabase.co/functions/v1/money?hook=fez'), r.fez);
+ENV.FEZ_BASE_URL = 'https://api.fezdelivery.co/v1';
+r = await post({ action: 'status' }, 'admin');
+check('with the live Fez address, Fez is live', r.fez?.mode === 'live', r.fez);
+ENV.FEZ_BASE_URL = '';
+await sql`update shops set pay_test = false where id = ${shop.id}`;
 
 await sql.begin(async (tx) => { await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`; await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`; });
 await sql.end();
