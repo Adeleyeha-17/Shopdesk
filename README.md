@@ -27,7 +27,7 @@ Live at [shopdesk.com.ng](https://shopdesk.com.ng).
 **Admin**
 - Vetting of new shops, suspension and closure, nudges for quiet shops, announcements
 - The ShopDesk chat: talk to any shop inside the app, signed only as ShopDesk (approvals, checks and replies all happen there)
-- Dispute handling with refunds, reports, a "needs attention" list and a full audit log
+- Dispute handling with refunds (on orders paid online they go back to the customer by themselves), reports, a "needs attention" list and a full audit log
 - Customer details are only visible through a support view that requires a written reason and is logged
 
 ## Tech stack
@@ -36,7 +36,7 @@ Live at [shopdesk.com.ng](https://shopdesk.com.ng).
 - **Backend:** Supabase (PostgreSQL, Auth, Storage, Realtime)
 - **Server logic:** PostgreSQL functions and row-level security in `supabase/schema.sql`
 - **Notifications:** a Supabase Edge Function (`supabase/functions/push`) for Web Push and SMTP email, scheduled with `pg_cron` and `pg_net`
-- **Pay online and delivery:** a Supabase Edge Function (`supabase/functions/money`) for Paystack split payments and Shipbubble courier bookings, both off until switched on in Admin
+- **Pay online and delivery:** a Supabase Edge Function (`supabase/functions/money`) for split payments (Paystack, Monnify, Flutterwave), automatic refunds and courier bookings (Fez, Shipbubble), all off until switched on in Admin
 - **Hosting:** any static host. The live site runs on cPanel (Apache); a `vercel.json` rewrite is included as well
 
 ## Getting started

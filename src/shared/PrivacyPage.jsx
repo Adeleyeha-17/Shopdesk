@@ -62,12 +62,18 @@ export function PrivacyPage() {
           <li>Keep your account details correct so customers pay the right person.</li>
           <li>Only ask customers to pay into the account on their order.</li>
           <li>
-            When ShopDesk decides a refund, pay it within 48 hours and add the transfer receipt, or your page
-            pauses until you do.
+            On an order paid online, a refund goes back to the customer by itself and comes off your next online
+            sales; until it's cleared, your customers pay online only.
           </li>
           <li>
-            Tell customers why you cancel. Don't cancel an order the customer says is paid without checking.
+            On an order paid to your account, when ShopDesk decides a refund, pay it within 48 hours and add the
+            transfer receipt, or your page pauses until you do.
           </li>
+          <li>
+            Once an order is paid it can't be cancelled. Send a paid delivery order within 5 days: one paid online
+            and not sent by then is cancelled and the customer refunded.
+          </li>
+          <li>Tell customers why you cancel an unpaid order.</li>
           <li>Be respectful in chat. No insults, threats or pressure.</li>
         </ol>
         <p className="note">
@@ -105,9 +111,14 @@ export function PrivacyPage() {
             48 hours.
           </li>
           <li>
-            If the shop has to refund, it has 48 hours to pay and add the receipt, or its page stops taking orders
-            until it does.
+            Paid online? The refund goes straight back to the customer's card or account (banks take 1 to 7 working
+            days to show it), and the shop pays ShopDesk back from its next online sales.
           </li>
+          <li>
+            Paid to the shop's account? The shop has 48 hours to send the refund and add the receipt, or its page
+            stops taking orders until it does.
+          </li>
+          <li>The card fee and ShopDesk's fee on an online payment are not refunded.</li>
         </ol>
       </section>
     </Page>
