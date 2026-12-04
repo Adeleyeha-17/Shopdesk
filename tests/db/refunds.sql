@@ -116,33 +116,33 @@ select sum(amount) from refunds where order_id = :o5;
 select body from notifications where order_id = :o5 and kind = 'cancelled' and user_id = 'd9000000-0000-4000-8000-000000000002';
 \echo R8 a courier booked a day ago and not picked up: the shop and you are told once (expect 1, the shop alert, the admin alert, then 0):
 select pg_temp.paid_order('SDRF-0006') as o6 \gset
-update orders set status = 'out', out_at = now(), rider_name = 'Fez Delivery', delivery_by = 'shopdesk' where id = :o6;
-insert into shipments (order_id, shop_id, sb_order, courier, status, provider, created_at) values (:o6, :'sid', 'FZ0006', 'Fez Delivery', 'rider_assigned', 'fez', now() - interval '25 hours');
+update orders set status = 'out', out_at = now(), rider_name = 'GIG Logistics', delivery_by = 'shopdesk' where id = :o6;
+insert into shipments (order_id, shop_id, sb_order, courier, status, provider, created_at) values (:o6, :'sid', 'SB0006', 'GIG Logistics', 'rider_assigned', 'shipbubble', now() - interval '25 hours');
 select money_tidy();
 select title from notifications where order_id = :o6 and kind = 'courier_late' and user_id = 'd9000000-0000-4000-8000-000000000001';
 select title from notifications where kind = 'courier_late' and user_id = 'd9000000-0000-4000-8000-000000000009';
 select money_tidy();
 \echo R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order); then the courier cannot be changed (expect the error):
-select money_ship_update('FZ0006', '{"status":"picked_up"}') \g /dev/null
-select money_ship_update('FZ0006', '{"status":"picked_up"}') \g /dev/null
-select money_ship_update('FZ0006', '{"status":"in_transit"}') \g /dev/null
-select money_ship_update('FZ0006', '{"status":"out_for_delivery"}') \g /dev/null
+select money_ship_update('SB0006', '{"status":"picked_up"}') \g /dev/null
+select money_ship_update('SB0006', '{"status":"picked_up"}') \g /dev/null
+select money_ship_update('SB0006', '{"status":"in_transit"}') \g /dev/null
+select money_ship_update('SB0006', '{"status":"out_for_delivery"}') \g /dev/null
 select body from notifications where order_id = :o6 and kind = 'courier' order by id;
 set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
 select money_recourier_info(:o6);
 \echo R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
 select pg_temp.paid_order('SDRF-0007') as o7 \gset
-update orders set status = 'out', out_at = now(), rider_name = 'Fez Delivery', delivery_by = 'shopdesk' where id = :o7;
-insert into shipments (order_id, shop_id, sb_order, courier, status, provider) values (:o7, :'sid', 'FZ0007', 'Fez Delivery', 'pending', 'fez');
-select money_ship_update('FZ0007', '{"status":"returned"}') \g /dev/null
+update orders set status = 'out', out_at = now(), rider_name = 'GIG Logistics', delivery_by = 'shopdesk' where id = :o7;
+insert into shipments (order_id, shop_id, sb_order, courier, status, provider) values (:o7, :'sid', 'SB0007', 'GIG Logistics', 'pending', 'shipbubble');
+select money_ship_update('SB0007', '{"status":"returned"}') \g /dev/null
 select status || '|' || (back_at is not null) from orders where id = :o7;
 select count(*) from shipments where order_id = :o7;
 select title || '|' || body from notifications where order_id = :o7 and kind = 'delivery_cancelled';
 select body from notifications where order_id = :o7 and kind = 'delivery_moved';
-\echo R11 changing the courier: the shop gets what is needed, then the order goes back with the new courier at the customer price (expect fez|FZ0008|Fez Delivery|fez, then paid|Kwik|3500):
+\echo R11 changing the courier: the shop gets what is needed, then the order goes back with the new courier at the customer price (expect shipbubble|SB0008|GIG Logistics|gig, then paid|Kwik|3500):
 select pg_temp.paid_order('SDRF-0008') as o8 \gset
-update orders set status = 'out', out_at = now(), rider_name = 'Fez Delivery', delivery_by = 'shopdesk', delivery_quote = '{"courier_id":"fez","name":"Fez Delivery","price":3500}' where id = :o8;
-insert into shipments (order_id, shop_id, sb_order, courier, status, provider) values (:o8, :'sid', 'FZ0008', 'Fez Delivery', 'pending', 'fez');
+update orders set status = 'out', out_at = now(), rider_name = 'GIG Logistics', delivery_by = 'shopdesk', delivery_quote = '{"courier_id":"gig","name":"GIG Logistics","price":3500}' where id = :o8;
+insert into shipments (order_id, shop_id, sb_order, courier, status, provider) values (:o8, :'sid', 'SB0008', 'GIG Logistics', 'pending', 'shipbubble');
 set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
 select r->>'provider' || '|' || (r->>'sb_order') || '|' || (r->>'courier') || '|' || (r->>'courier_id') from money_recourier_info(:o8) r;
 select money_unbook(:o8, '{"courier_id":"kwik","name":"Kwik","price":2000,"cost":1500}');

@@ -677,7 +677,7 @@ export async function sendRefunds(sql, api, limit = 10) {
 }
 
 // Asks Shipbubble to cancel a booking that hasn't been picked up (cancels the label).
-async function cancelCourier(api, provider, no) {
+async function cancelCourier(api, no) {
   return api.ship('/shipping/labels/cancel/' + encodeURIComponent(no), {}, 'POST');
 }
 
@@ -851,7 +851,7 @@ const ACTIONS = {
     const other = list.filter((q) => q.courier_id !== r.courier_id && q.name !== r.courier).sort((a, b) => a.cost - b.cost)[0];
     if (!other) throw say('No other courier can take it right now. Try again later, or use your own rider.');
     try {
-      await cancelCourier(api, r.provider, r.sb_order);
+      await cancelCourier(api, r.sb_order);
     } catch (e) {
       if (e instanceof Say) throw e;
       console.error('courier cancel ' + r.sb_order + ': ' + e.message);
