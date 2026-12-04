@@ -310,7 +310,10 @@ export async function fetchQuotes(sql, api, info) {
   const couriers = couriersFor(api, info.shop);
   if (!couriers.length) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
   const got = await Promise.allSettled(couriers.map((c) => (c === 'fez' ? fezQuotes(api, info) : shipbubbleQuotes(sql, api, info))));
-  const list = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : [])).sort((a, b) => a.price - b.price).slice(0, 6);
+  let all = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : []));
+  // Shipbubble's couriers come first for now: Fez is offered only when none of them can take the order
+  if (all.some((q) => q.courier_id !== 'fez')) all = all.filter((q) => q.courier_id !== 'fez');
+  const list = all.sort((a, b) => a.price - b.price).slice(0, 6);
   if (!list.length) {
     const why = got.find((g) => g.status === 'rejected' && g.reason instanceof Say);
     if (why) throw why.reason;

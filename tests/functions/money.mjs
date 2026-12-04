@@ -21,7 +21,8 @@ const ENV = { PAYSTACK_SECRET_KEY: 'sk_test_abc', SHIPBUBBLE_API_KEY: 'sb_sandbo
 const calls = [];
 const reply = (data, status = 200, extra = {}) => new Response(JSON.stringify({ status: status < 300 ? 'success' : 'failed', data, ...extra }), { status });
 let labelFails = 0;
-let labelId = 'SB-777'; // the Shipbubble order number the fake gives a new label
+let labelId = 'SB-777';
+let sbNoRates = false; // the fake Shipbubble has no courier for the order // the Shipbubble order number the fake gives a new label
 async function fakeFetch(url, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
   calls.push({ url, method: init.method || 'GET', body, headers: init.headers });
@@ -33,6 +34,7 @@ async function fakeFetch(url, init = {}) {
   if (u.host === 'api.shipbubble.com') {
     if (u.pathname.endsWith('/address/validate')) return reply({ address_code: body.address.includes('Herbert') ? 111 : 222 });
     if (u.pathname.endsWith('/labels/categories')) return reply([{ category_id: 98246239, category: 'Fashion wears' }, { category_id: 90097994, category: 'Accessories' }]);
+    if (u.pathname.endsWith('/fetch_rates') && sbNoRates) return reply({ request_token: 'RT' + calls.length, couriers: [] });
     if (u.pathname.endsWith('/fetch_rates')) return reply({ request_token: 'RT' + calls.length, couriers: [
       { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_std', rate_card_amount: 3120, total: 3000, delivery_eta: 'Within 2 days', delivery_eta_time: '2030-01-03T12:00:00Z' },
       { courier_id: 'kwik', courier_name: 'Kwik', service_code: 'kwik_bike', rate_card_amount: 2010, total: 1900, delivery_eta: 'Same day', delivery_eta_time: 'soon' },
@@ -390,12 +392,17 @@ r = await post({ action: 'quote', order: fo.id }, 'shop');
 check('with Fez test keys, a real shop only gets Shipbubble prices', r.list?.length === 2 && !r.list.some((q) => q.courier_id === 'fez'), r);
 await sql`update shops set pay_test = true where id = ${shop.id}`;
 r = await post({ action: 'quote', order: fo.id }, 'shop');
+check('Shipbubble comes first: while its couriers can take the order, Fez isn’t offered', r.list?.length === 2 && !r.list.some((q) => q.courier_id === 'fez'), r.list);
+sbNoRates = true;
+const signIns = calls.filter((c) => c.url.endsWith('/v1/user/authenticate')).length;
+r = await post({ action: 'quote', order: fo.id }, 'shop');
+sbNoRates = false;
 const fq = r.list?.find((q) => q.courier_id === 'fez');
 const fcost = calls.filter((c) => c.url.endsWith('/v1/order/cost')).pop()?.body;
-check('a test shop gets Fez beside the Shipbubble couriers, priced with VAT and surcharge, margin added, rounded',
-  r.list?.length === 3 && fq?.name === 'Fez Delivery' && fq.price === 2550 && fq.eta_text === 'Within 1–2 days' && r.list[0].courier_id === 'kwik' && r.list[0].cheapest, r.list);
+check('when no Shipbubble courier can take it, a test shop gets Fez, priced with VAT and surcharge, margin added, rounded',
+  r.list?.length === 1 && fq?.name === 'Fez Delivery' && fq.price === 2550 && fq.eta_text === 'Within 1–2 days' && fq.cheapest, r.list);
 check('Fez is asked for Lagos to Lagos, with the parcel weight', fcost?.state === 'Lagos' && fcost.pickUpState === 'Lagos' && fcost.weight === 1, fcost);
-check('Fez signs in once and sends its token and secret key', calls.filter((c) => c.url.endsWith('/v1/user/authenticate')).length === 1, null);
+check('Fez signs in once for a request and sends its token and secret key', calls.filter((c) => c.url.endsWith('/v1/user/authenticate')).length - signIns === 1, null);
 r = await post({ action: 'pick', order: fo.id, courier_id: 'fez', service_code: 'door' }, 'shop');
 check('picking Fez sets the fee', r.price === 2550 && r.name === 'Fez Delivery', r);
 await sql`update order_items set packed = true where order_id = ${fo.id}`;
@@ -429,7 +436,9 @@ check('with the secret key from the Fez portal, Fez is live', r.fez?.mode === 'l
 const f2 = await fezOrder();
 const [fo2] = await sql`select id from orders where public_token = ${f2}`;
 const before = calls.length;
+sbNoRates = true;
 r = await post({ action: 'quote', order: fo2.id }, 'shop');
+sbNoRates = false;
 const live = calls.slice(before).filter((c) => c.url.includes('fezdelivery'));
 check('live Fez: every shop gets its price, from the live address with the key on the call and no sign-in',
   r.list?.some((q) => q.courier_id === 'fez') && live.length === 1 && live[0].url === 'https://api.fezdelivery.co/v1/order/cost'
