@@ -271,12 +271,6 @@ export function MoneyPage({ say }) {
               </div>
             ))}
             <div className="row">
-              <span>Fez</span>
-              <span className={"chip " + keyTone(keys && keys.fez)}>
-                {keyText(keys && keys.fez)}
-              </span>
-            </div>
-            <div className="row">
               <span>Shipbubble</span>
               <span className={"chip " + keyTone(ck)}>{keyText(ck)}</span>
             </div>
@@ -300,17 +294,13 @@ export function MoneyPage({ say }) {
           )}
           {keys && keys.error && <p className="err">{keys.error}</p>}
           {ck && ck.error && <p className="err">{ck.error}</p>}
-          {keys && keys.fez && keys.fez.error && (
-            <p className="err">{keys.fez.error}</p>
-          )}
           <p className="note">
             Test keys: payments and bookings are pretend, nothing real is
             charged. Once each account is approved, put its live keys in
             Supabase (Edge Functions, Secrets): PAYSTACK_SECRET_KEY;
             MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE;
-            FLW_SECRET_KEY and FLW_WEBHOOK_HASH; FEZ_SECRET_KEY;
-            SHIPBUBBLE_API_KEY. Top up the courier wallets on Fez and Shipbubble
-            before switching delivery on.
+            FLW_SECRET_KEY and FLW_WEBHOOK_HASH; SHIPBUBBLE_API_KEY. Top up the
+            Shipbubble wallet before switching delivery on.
           </p>
         </section>
         <section className="panel">

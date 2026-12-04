@@ -36,7 +36,7 @@ Live at [shopdesk.com.ng](https://shopdesk.com.ng).
 - **Backend:** Supabase (PostgreSQL, Auth, Storage, Realtime)
 - **Server logic:** PostgreSQL functions and row-level security in `supabase/schema.sql`
 - **Notifications:** a Supabase Edge Function (`supabase/functions/push`) for Web Push and SMTP email, scheduled with `pg_cron` and `pg_net`
-- **Pay online and delivery:** a Supabase Edge Function (`supabase/functions/money`) for split payments (Paystack, Monnify, Flutterwave), automatic refunds and courier bookings (Fez, Shipbubble), all off until switched on in Admin
+- **Pay online and delivery:** a Supabase Edge Function (`supabase/functions/money`) for split payments (Paystack, Monnify, Flutterwave), automatic refunds and courier bookings (Shipbubble), all off until switched on in Admin
 - **Hosting:** any static host. The live site runs on cPanel (Apache); a `vercel.json` rewrite is included as well
 
 ## Getting started

@@ -1,6 +1,6 @@
 // @ts-nocheck
 // ShopDesk money (a Supabase Edge Function named "money"): paying online (Paystack, Monnify, Flutterwave), and ShopDesk
-// Delivery with Fez and Shipbubble.
+// Delivery with Shipbubble.
 // Both stay off until they are switched on in Admin > Payments & delivery.
 //
 // Paying online: the customer pays once. The goods money settles straight into the shop's own bank account (a Paystack
@@ -9,8 +9,8 @@
 // Paystack's or Flutterwave's, see online_fee) and ShopDesk's small fee are added on top for the customer (Admin can change
 // who pays the card fee), so the shop gets the full amount. Leave Paystack's "pass fees to customers" off, and set
 // Flutterwave's Transaction fees to "Charge me for this": the fee is already added here.
-// ShopDesk Delivery: ShopDesk has the courier accounts (Fez, Shipbubble) and pays couriers from its wallets there. A shop
-// gets prices from every courier whose keys are in and picks one; each courier collects from the shop's own address.
+// ShopDesk Delivery: ShopDesk has the Shipbubble account and pays couriers from its wallet there. A shop
+// gets prices from Shipbubble's couriers and picks one; each courier collects from the shop's own address.
 //
 //   POST {"action":"quote", "order":id}                      shop: courier prices for a new order
 //   POST {"action":"pick", "order":id, "courier_id", "service_code"}   shop: pick one; it becomes the delivery fee
@@ -23,10 +23,9 @@
 //   POST {"action":"status"}                                 admin: are the keys set, test or live, courier wallet balance
 //   POST ?hook=paystack                                      Paystack's webhook
 //   POST ?hook=monnify, ?hook=flutterwave                    their webhooks (each payment is checked with the gateway first)
-//   POST ?hook=shipbubble, ?hook=fez                         the couriers' webhooks (Fez's is checked with Fez first)
+//   POST ?hook=shipbubble                                    Shipbubble's webhook
 //
-// Secrets (Edge Functions -> Secrets): PAYSTACK_SECRET_KEY, SHIPBUBBLE_API_KEY, and for Fez FEZ_SECRET_KEY (or, on Fez's
-// test system, FEZ_USER_ID and FEZ_PASSWORD; FEZ_BASE_URL overrides Fez's address). Test keys while testing, live keys once the
+// Secrets (Edge Functions -> Secrets): PAYSTACK_SECRET_KEY, SHIPBUBBLE_API_KEY. Test keys while testing, live keys once the
 // accounts are approved. While the Paystack key is a test key, only test shops (marked in Admin) can be paid online, and the
 // account-name check on the shop form is off, so a test payment can never mark a real shop's order as paid. SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_DB_URL are provided by Supabase.
 // Deploy with "Verify JWT" turned off (the function checks who is asking itself, and the webhooks have no sign-in).
@@ -41,8 +40,6 @@ const FLUTTERWAVE = 'https://api.flutterwave.com/v3';
 export const GATEWAYS = ['paystack', 'monnify', 'flutterwave'];
 const NAMES = { paystack: 'Paystack', monnify: 'Monnify', flutterwave: 'Flutterwave' };
 const SHIPBUBBLE = 'https://api.shipbubble.com/v1';
-const FEZ_TEST = 'https://apisandbox.fezdelivery.co/v1';
-const FEZ_LIVE = 'https://api.fezdelivery.co/v1';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -156,47 +153,7 @@ export function makeApi(env, fetcher) {
     return call(SHIPBUBBLE, path, key, body, method);
   };
 
-  // Fez: every call carries the organisation's secret key (FEZ_SECRET_KEY, from Developers > Manage API Key on the Fez
-  // business portal) and, when FEZ_USER_ID and FEZ_PASSWORD are set, a sign-in token from them. With only the user ID and
-  // password it is Fez's test system. FEZ_BASE_URL overrides the address.
-  const fezBase = () => (get('FEZ_BASE_URL') || (get('FEZ_SECRET_KEY') ? FEZ_LIVE : FEZ_TEST)).replace(/\/+$/, '');
-  let fzToken = '', fzSecret = '', fzUntil = 0;
-  async function fez(path, body, method) {
-    const user = get('FEZ_USER_ID'), password = get('FEZ_PASSWORD'), key = get('FEZ_SECRET_KEY');
-    if (!key && (!user || !password)) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
-    let r, j;
-    try {
-      // Fez wants both a sign-in token (user ID and password) and the organisation's secret key on every call
-      if (!user || !password) fzSecret = key;
-      else if (!fzToken || Date.now() > fzUntil) {
-        r = await fetcher(fezBase() + '/user/authenticate', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: user, password }),
-        });
-        j = await r.json().catch(() => ({}));
-        const t = j?.authDetails?.authToken;
-        if (!r.ok || !t) throw Object.assign(new Error('fez sign-in: ' + (j.description || r.status)), { http: r.status });
-        fzToken = t;
-        fzSecret = j?.orgDetails?.['secret-key'] || j?.orgDetails?.secret_key || key || '';
-        const until = Date.parse(j?.authDetails?.expireToken || '');
-        fzUntil = Number.isNaN(until) ? Date.now() + 30 * 60000 : Math.min(until - 60000, Date.now() + 12 * 3600000);
-      }
-      r = await fetcher(fezBase() + path, {
-        method: method || (body ? 'POST' : 'GET'),
-        headers: { ...(fzToken ? { Authorization: 'Bearer ' + fzToken } : {}), 'secret-key': fzSecret, 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      j = await r.json().catch(() => ({}));
-    } catch (e) {
-      if (e.http) throw e;
-      console.error('fez ' + path + ': ' + e.message);
-      throw say('The connection dropped. Try again.');
-    }
-    if (r.status === 401) fzToken = '';
-    if (!r.ok || /^error$/i.test(String(j.status || ''))) throw Object.assign(new Error(String(j.description || j.message || 'HTTP ' + r.status)), { http: r.status, body: j });
-    return j;
-  }
-  const fezMode = () => (get('FEZ_SECRET_KEY') || (get('FEZ_USER_ID') && get('FEZ_PASSWORD')) ? (fezBase().includes('sandbox') ? 'test' : 'live') : null);
-  return { paystack, monnify, flutterwave, ship, fez, fezMode, get, testKey, modeOf, testMode: (g) => modeOf(g) === 'test' };
+  return { paystack, monnify, flutterwave, ship, get, testKey, modeOf, testMode: (g) => modeOf(g) === 'test' };
 }
 
 // ---------- ShopDesk Delivery ----------
@@ -296,183 +253,21 @@ async function shipbubbleQuotes(sql, api, info) {
   return list;
 }
 
-// The couriers ShopDesk Delivery can use now: keys in, and with test keys only for test shops.
-function couriersFor(api, shop) {
-  const out = [];
-  if (api.fezMode() && (api.fezMode() === 'live' || shop.test)) out.push('fez');
-  if (api.get('SHIPBUBBLE_API_KEY')) out.push('shipbubble');
-  return out;
-}
-
-// Courier prices for an order from every courier that's on, cheapest first. A courier that can't take it is left out; when
-// none can, the first reason is given. info is what money_quote_info returns.
+// Courier prices for an order from Shipbubble's couriers, cheapest first. info is what money_quote_info returns.
 export async function fetchQuotes(sql, api, info) {
-  const couriers = couriersFor(api, info.shop);
-  if (!couriers.length) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
-  const got = await Promise.allSettled(couriers.map((c) => (c === 'fez' ? fezQuotes(api, info) : shipbubbleQuotes(sql, api, info))));
-  let all = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : []));
-  // Shipbubble's couriers come first for now: Fez is offered only when none of them can take the order
-  if (all.some((q) => q.courier_id !== 'fez')) all = all.filter((q) => q.courier_id !== 'fez');
-  const list = all.sort((a, b) => a.price - b.price).slice(0, 6);
-  if (!list.length) {
-    const why = got.find((g) => g.status === 'rejected' && g.reason instanceof Say);
-    if (why) throw why.reason;
-    for (const g of got) if (g.status === 'rejected') console.error('quotes: ' + (g.reason?.message || g.reason));
-    throw say('No courier can take this order right now. Try again later or use your own rider.');
+  if (!api.get('SHIPBUBBLE_API_KEY')) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
+  let all;
+  try {
+    all = await shipbubbleQuotes(sql, api, info);
+  } catch (e) {
+    if (e instanceof Say) throw e;
+    console.error('quotes: ' + (e?.message || e));
+    all = [];
   }
+  const list = all.sort((a, b) => a.price - b.price).slice(0, 6);
+  if (!list.length) throw say('No courier can take this order right now. Try again later or use your own rider.');
   list[0].cheapest = true;
   return list;
-}
-
-// ---------- Fez ----------
-
-// The 36 states and FCT as Fez names them, and the towns people write instead of the state.
-const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi',
-  'Edo', 'Ekiti', 'Enugu', 'FCT', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa',
-  'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara'];
-const TOWNS = [
-  [/\b(abuja|wuse|maitama|garki|asokoro|gwarinpa|jabi|kubwa|lugbe|utako|wuye|katampe|lokogoma|apo|gwagwalada|nyanya|karu|federal capital)\b/, 'FCT'],
-  [/\b(port ?harcourt|ph city|rumuokoro|rumuola|trans ?amadi|choba|eleme|obio)\b/, 'Rivers'],
-  [/\b(ibadan|ogbomoso|ogbomosho|oyo town|iseyin|saki)\b/, 'Oyo'],
-  [/\b(abeokuta|ijebu|sagamu|shagamu|ota|sango|mowe|ibafo|akute|ifo|arepo|magboro|ojodu abiodun|agbara|ilaro|alagbole)\b/, 'Ogun'],
-  [/\b(benin city|benin)\b/, 'Edo'],
-  [/\b(asaba|warri|sapele|ughelli|effurun)\b/, 'Delta'],
-  [/\b(onitsha|awka|nnewi)\b/, 'Anambra'],
-  [/\b(owerri|orlu|okigwe)\b/, 'Imo'],
-  [/\b(uyo|eket|ikot ekpene)\b/, 'Akwa Ibom'],
-  [/\b(calabar)\b/, 'Cross River'],
-  [/\b(akure|ondo town|owo)\b/, 'Ondo'],
-  [/\b(osogbo|oshogbo|ile[ -]?ife|ilesa|ilesha)\b/, 'Osun'],
-  [/\b(ilorin|offa)\b/, 'Kwara'],
-  [/\b(lokoja)\b/, 'Kogi'],
-  [/\b(jos)\b/, 'Plateau'],
-  [/\b(zaria)\b/, 'Kaduna'],
-  [/\b(nsukka)\b/, 'Enugu'],
-  [/\b(aba|umuahia)\b/, 'Abia'],
-  [/\b(abakaliki)\b/, 'Ebonyi'],
-  [/\b(ado[ -]?ekiti)\b/, 'Ekiti'],
-  [/\b(yenagoa)\b/, 'Bayelsa'],
-  [/\b(makurdi)\b/, 'Benue'],
-  [/\b(minna|suleja)\b/, 'Niger'],
-  [/\b(lafia|keffi)\b/, 'Nasarawa'],
-  [/\b(lekki|ikeja|yaba|surulere|ajah|ikorodu|ikoyi|victoria island|festac|apapa|agege|alimosho|oshodi|isolo|mushin|gbagada|ketu|ojota|ogba|magodo|maryland|egbeda|ikotun|igando|ipaja|ojo|badagry|epe|sangotedo|ebute metta|shomolu|somolu|bariga|ilupeju|oniru|obalende|idumota|ojodu|berger|opebi|oregun|ikota|chevron|osapa|agungi|jakande|okota|ejigbo|idimu|amuwo|satellite town|mile 2|abule egba|ifako|ijaiye|ijora|alaba|anthony|palmgrove|omole|banana island|dolphin estate)\b/, 'Lagos'],
-];
-// The state in an address ("12 Allen Avenue, Ikeja" -> "Lagos"), or null when it can't be told. A state named in the address
-// wins (the one named last), then the town named last.
-export function stateIn(...texts) {
-  const t = ' ' + texts.filter(Boolean).join(', ').toLowerCase().replace(/[^a-z ,.-]+/g, ' ').replace(/\s+/g, ' ') + ' ';
-  let best = null, at = -1;
-  for (const s of STATES) {
-    const name = s === 'FCT' ? '(?:fct|f\\.c\\.t)' : s.toLowerCase();
-    const re = new RegExp('[ ,.]' + name + '(?: state)?[ ,.]', 'g');
-    for (const m of t.matchAll(re)) if (m.index > at) {
-      at = m.index;
-      best = s;
-    }
-  }
-  if (best) return best;
-  // otherwise the town named last ("Lagos-Ibadan Expressway, Mowe" is in Ogun)
-  for (const [re, s] of TOWNS) for (const m of t.matchAll(new RegExp(re.source, 'g'))) if (m.index > at) {
-    at = m.index;
-    best = s;
-  }
-  return best;
-}
-
-// Rough parcel weight for Fez (whole kilograms): half a kilo an item, at least 1.
-const fezWeight = (items) => Math.max(1, Math.ceil((items || []).reduce((n, i) => n + Number(i.qty || 1), 0) * 0.5));
-
-// Fez's price for an order: door to door, from the shop's address to the customer's, priced by the two states.
-async function fezQuotes(api, info) {
-  const { order, shop, items, margin } = info;
-  const from = stateIn(shop.pickup_address, shop.location);
-  const to = stateIn(order.area, order.address);
-  if (!from || !to) return [];
-  let d;
-  try {
-    d = await api.fez('/order/cost', { state: to, pickUpState: from, weight: fezWeight(items) });
-  } catch (e) {
-    if (e instanceof Say) throw e;
-    console.error('fez cost: ' + e.message);
-    return [];
-  }
-  const total = Number(d?.totalCost ?? (Number(d?.cost?.cost || 0) + Number(d?.vat?.vatAmount || 0) + Number(d?.surcharge?.totalAmount || 0)));
-  if (!(total > 0)) return [];
-  return [{
-    courier_id: 'fez', service_code: 'door', name: 'Fez Delivery', image: null,
-    cost: Math.round(total), price: roundUp(total + Number(margin || 0)),
-    eta: null, eta_text: from === to ? 'Within 1–2 days' : 'Within 2–5 days',
-    token: null, from_state: from, to_state: to,
-  }];
-}
-
-// Books Fez: it collects from the shop's address, with the shop as the sender the customer sees.
-async function fezBook(sql, api, quote, info) {
-  const { order, shop, items } = info;
-  const from = quote.from_state || stateIn(shop.pickup_address, shop.location);
-  const to = quote.to_state || stateIn(order.area, order.address);
-  if (!from || !to) throw say('Fez couldn’t tell the state from the addresses. Add the city and state, or use your own rider.');
-  const id = 'SD' + order.id + '-' + Date.now().toString(36).toUpperCase();
-  const address = order.area && !order.address.toLowerCase().includes(String(order.area).toLowerCase()) ? order.address + ', ' + order.area : order.address;
-  const what = (items || []).map((i) => i.qty + ' × ' + i.name).join(', ');
-  let d;
-  try {
-    d = await api.fez('/order', [{
-      recipientAddress: address.slice(0, 250), recipientState: to, recipientName: String(order.name).slice(0, 80), recipientPhone: order.phone,
-      ...(order.email ? { recipientEmail: order.email } : {}),
-      uniqueID: id, BatchID: id,
-      itemDescription: what.slice(0, 250) || 'Order #' + order.id,
-      additionalDetails: ('Order #' + order.id + ' from ' + shop.name + ' (ShopDesk)').slice(0, 250),
-      valueOfItem: String((items || []).reduce((n, i) => n + Number(i.price) * Number(i.qty), 0)),
-      weight: fezWeight(items),
-      pickUpState: from, pickUpAddress: String(shop.pickup_address).slice(0, 250),
-      thirdparty: 'true', senderName: String(shop.name).slice(0, 80), senderAddress: String(shop.pickup_address).slice(0, 250), senderPhone: shop.phone || '',
-    }]);
-  } catch (e) {
-    if (e instanceof Say) throw e;
-    if (/balance|insufficient|fund|wallet/i.test(e.message)) return walletLow(sql, 'Fez', e.message);
-    console.error('fez book: ' + e.message);
-    throw say('Fez couldn’t be booked right now. Try again shortly, or use your own rider.');
-  }
-  const no = d?.orderNos?.[id] || Object.values(d?.orderNos || {})[0];
-  if (!no) throw say('Fez couldn’t be booked right now. Try again shortly, or use your own rider.');
-  return {
-    provider: 'fez', sb_order: String(no), courier: 'Fez Delivery', courier_phone: '', status: 'pending',
-    tracking_url: null, tracking_code: String(no), cost: Math.round(Number(quote.cost || 0)), eta: quote.eta || null,
-  };
-}
-
-// Fez's order statuses in the words the app already shows (see shipStatus in src/lib/moneyApi.js).
-export function fezStatus(x) {
-  const st = String(x || '').toLowerCase();
-  if (/^delivered|delivery successful/.test(st)) return 'delivered';
-  if (/cancel/.test(st)) return 'cancelled';
-  if (/return/.test(st)) return 'returned';
-  if (/out for delivery|with rider/.test(st)) return 'out_for_delivery';
-  if (/picked[\s-]?up/.test(st)) return /pending/.test(st) ? 'pending' : 'picked_up';
-  if (/assigned/.test(st)) return 'rider_assigned';
-  if (/^pending|drop[\s-]?off|awaiting/.test(st)) return 'pending';
-  if (/dispatch|transit|arrived|hub|sort/.test(st)) return 'in_transit';
-  return st.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'pending';
-}
-
-// What Fez says about an order, in the shape money_ship_update takes.
-export function fezUpdate(d) {
-  const o = d?.order || {};
-  const steps = (Array.isArray(d?.history) ? d.history : [])
-    .map((x) => ({ status: String(x.statusDescription || x.orderStatus || '').slice(0, 80), at: validDate(x.statusCreationDate) }))
-    .filter((x) => x.status)
-    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
-    .slice(-20);
-  return {
-    status: fezStatus(o.orderStatus),
-    ...(steps.length ? { steps } : {}),
-  };
-}
-
-async function fezTrack(sql, api, no) {
-  const d = await api.fez('/order/track/' + encodeURIComponent(no));
-  return sql`select public.money_ship_update(${no}, ${sql.json(fezUpdate(d))})`;
 }
 
 // Door to door only: the courier collects from the shop and brings it to the customer's door. Services where the shop has to
@@ -491,7 +286,6 @@ async function createLabel(api, q) {
 // Books the courier. If the saved prices have expired or that courier is no longer free, it gets fresh prices and books the
 // same courier again.
 export async function bookCourier(sql, api, quote, info) {
-  if (quote.courier_id === 'fez') return fezBook(sql, api, quote, info);
   let label;
   try {
     label = await createLabel(api, quote);
@@ -882,9 +676,8 @@ export async function sendRefunds(sql, api, limit = 10) {
   return { claimed: rows.length, sent };
 }
 
-// Asks the courier to cancel a booking that hasn't been picked up. Fez: DELETE /order. Shipbubble: cancel the label.
+// Asks Shipbubble to cancel a booking that hasn't been picked up (cancels the label).
 async function cancelCourier(api, provider, no) {
-  if (provider === 'fez') return api.fez('/order', { orderNo: no }, 'DELETE');
   return api.ship('/shipping/labels/cancel/' + encodeURIComponent(no), {}, 'POST');
 }
 
@@ -996,8 +789,7 @@ const ACTIONS = {
     // Ask the courier service at most once a minute per shipment; webhooks keep it up to date in between.
     if (Date.now() - new Date(row.updated_at).getTime() > 60000) {
       try {
-        if (row.provider === 'fez') await fezTrack(sql, api, row.sb_order);
-        else {
+        if (row.provider === 'shipbubble') {
           const d = await api.ship('/shipping/labels/list/' + encodeURIComponent(row.sb_order));
           const s = (d?.results || [])[0];
           if (s) await sql`select public.money_ship_update(${row.sb_order}, ${sql.json(shipmentUpdate(s))})`;
@@ -1116,19 +908,7 @@ const ACTIONS = {
       monnify: { set: !!api.modeOf('monnify') && !!api.get('MONNIFY_SECRET_KEY') && !!api.get('MONNIFY_CONTRACT_CODE'), mode: api.modeOf('monnify') },
       flutterwave: { set: !!api.modeOf('flutterwave'), mode: api.modeOf('flutterwave') },
       courier: { set: !!sk, mode: sk ? (sk.startsWith('sb_prod_') ? 'live' : 'test') : null, balance: null },
-      fez: { set: !!api.fezMode(), mode: api.fezMode() },
     };
-    // Fez sends its updates to ShopDesk once it knows where: registered here, once each time the function starts
-    if (api.fezMode()) {
-      try {
-        if (!fezHookSet) await api.fez('/webhooks/store', { webhook: api.get('SUPABASE_URL').replace(/\/+$/, '') + '/functions/v1/money?hook=fez' });
-        fezHookSet = true;
-        out.fez.hook = true;
-      } catch (e) {
-        console.error('fez status: ' + (e.http || '') + ' ' + e.message);
-        out.fez.error = 'Couldn’t connect to Fez: ' + (e instanceof Say ? e.message : e.message || 'check the Fez keys.');
-      }
-    }
     if (sk) {
       try {
         const w = await api.ship('/shipping/wallet/balance');
@@ -1218,29 +998,6 @@ async function shipbubbleHook(req, sql, api) {
   return json({ ok: true });
 }
 
-// Fez's webhook says an order changed. Nothing in the message is trusted: the order is looked up with Fez itself.
-let fezHookSet = false;
-async function fezHook(req, sql, api) {
-  let ev;
-  try {
-    ev = JSON.parse(await req.text());
-  } catch (e) {
-    return json({ ok: true });
-  }
-  const no = String(ev?.orderNumber || ev?.orderNo || '').trim();
-  if (/^[A-Za-z0-9-]{4,40}$/.test(no)) {
-    const known = (await sql`select 1 from public.shipments where sb_order = ${no} and provider = 'fez'`)[0];
-    if (known) {
-      try {
-        await fezTrack(sql, api, no);
-      } catch (e) {
-        console.error('fez hook ' + no + ': ' + e.message);
-      }
-    }
-  }
-  return json({ ok: true });
-}
-
 export async function handle(req, sql, opts = {}) {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -1250,7 +1007,6 @@ export async function handle(req, sql, opts = {}) {
   const hook = new URL(req.url).searchParams.get('hook');
   if (hook === 'paystack') return paystackHook(req, sql, api);
   if (hook === 'shipbubble') return shipbubbleHook(req, sql, api);
-  if (hook === 'fez') return fezHook(req, sql, api);
   if (hook === 'monnify' || hook === 'flutterwave') return gatewayHook(req, sql, api, hook);
 
   let body = {};

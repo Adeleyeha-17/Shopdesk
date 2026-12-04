@@ -1182,7 +1182,7 @@ function orderMoved(o, b) {
 // ---------- ShopDesk Delivery in the demo ----------
 const COURIERS = [
   { id: 'kwik', name: 'Kwik', extra: 0, eta: 'Same day, by bike', fast: true },
-  { id: 'fez', name: 'Fez Delivery', extra: 350, eta: 'Within 1–2 days' },
+  { id: 'dellyman', name: 'Dellyman', extra: 350, eta: 'Within 1–2 days' },
   { id: 'gig', name: 'GIG Logistics', extra: 900, eta: '1 to 2 days' },
 ];
 const SHIP_STEPS = [

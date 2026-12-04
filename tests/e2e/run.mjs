@@ -126,9 +126,9 @@ await step('with ShopDesk Delivery on, a new delivery order needs a courier: the
   await card2().locator('.courier-choice').first().waitFor();
   expect((await card2().locator('.courier-choice').count()) === 3, 'not 3 couriers');
   expect((await card2().locator('.courier-choice').first().innerText()).includes('Cheapest'), 'the cheapest is not marked');
-  await card2().locator('.courier-choice:has-text("Fez Delivery")').click();
-  await card2().locator('button:has-text("Confirm with Fez Delivery")').click();
-  await see('confirmed with Fez Delivery');
+  await card2().locator('.courier-choice:has-text("Dellyman")').click();
+  await card2().locator('button:has-text("Confirm with Dellyman")').click();
+  await see('confirmed with Dellyman');
   await card2().getByText(/pays ₦[\d,]+ online/).waitFor();
   expect((await card2().locator('button:has-text("Money in")').count()) === 0, 'Money in still shows');
 });
@@ -137,7 +137,7 @@ await step('the customer pays online only: one short service fee line, no totals
   await as('Customer');
   await tab('Orders').click();
   await p.locator(`a:has-text("${code2}")`).click();
-  await see('Delivered by Fez Delivery with ShopDesk Delivery');
+  await see('Delivered by Dellyman with ShopDesk Delivery');
   const page = await text();
   expect(!/service fee|card fee/i.test(page), 'a fee line shows: the customer sees one total');
   expect(!/Total so far|\bTotal\b/.test(page), 'the totals box still shows');
@@ -171,8 +171,8 @@ await step('the shop packs it and books the courier (no own rider)', async () =>
   for (let i = 0; i < (await ticks.count()); i++) await ticks.nth(i).click();
   expect((await c.innerText()).includes('Delivery is already paid'), 'the booking slip does not say delivery is paid');
   await c.locator('button:has-text("Book pickup")').click();
-  await see('Fez Delivery is coming to pick up');
-  await c.locator('.ship-status:has-text("Fez Delivery is coming to pick it up")').waitFor();
+  await see('Dellyman is coming to pick up');
+  await c.locator('.ship-status:has-text("Dellyman is coming to pick it up")').waitFor();
 });
 
 await step('the delivery moves on by itself; the customer sees the courier steps in one Progress list, until it is delivered', async () => {
