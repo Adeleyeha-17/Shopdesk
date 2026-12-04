@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const copy = path.join(os.tmpdir(), 'shopdesk-money-' + process.pid + '.mjs');
 fs.writeFileSync(copy, fs.readFileSync(path.join(here, '../../supabase/functions/money/index.ts'), 'utf8')
   .replace("'npm:postgres@3.4.5'", JSON.stringify(import.meta.resolve('postgres'))));
-const { handle, bankCode, nubanOk, likelyBanks, stateIn } = await import(pathToFileURL(copy).href);
+const { handle, bankCode, nubanOk, likelyBanks, stateIn, fezStatus } = await import(pathToFileURL(copy).href);
 fs.unlinkSync(copy);
 
 const sql = postgres({ database: process.env.TEST_DB || 'shopdesk_test', max: 3, onnotice: () => {} });
@@ -21,6 +21,7 @@ const ENV = { PAYSTACK_SECRET_KEY: 'sk_test_abc', SHIPBUBBLE_API_KEY: 'sb_sandbo
 const calls = [];
 const reply = (data, status = 200, extra = {}) => new Response(JSON.stringify({ status: status < 300 ? 'success' : 'failed', data, ...extra }), { status });
 let labelFails = 0;
+let labelId = 'SB-777'; // the Shipbubble order number the fake gives a new label
 async function fakeFetch(url, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
   calls.push({ url, method: init.method || 'GET', body, headers: init.headers });
@@ -40,7 +41,7 @@ async function fakeFetch(url, init = {}) {
     ], fastest_courier: { courier_id: 'kwik', service_code: 'kwik_bike' } });
     if (u.pathname.endsWith('/shipping/labels')) {
       if (labelFails-- > 0) return reply(null, 400, { message: 'request token expired' });
-      return reply({ order_id: 'SB-777', courier: { name: 'Kwik', phone: '08011112222' }, status: 'pending', tracking_url: 'https://track.example/777', payment: { shipping_fee: 1900 } });
+      return reply({ order_id: labelId, courier: { name: 'Kwik', phone: '08011112222' }, status: 'pending', tracking_url: 'https://track.example/777', payment: { shipping_fee: 1900 } });
     }
     if (u.pathname.includes('/labels/list/')) return reply({ results: [{ order_id: 'SB-777', status: 'in_transit', tracking_url: 'https://track.example/777',
       courier: { tracking_code: 'KW123', rider_info: { name: 'Musa', phone: '08099998888' } }, package_status: [{ status: 'Picked up', datetime: '2030-01-02T10:00:00Z' }] }] });
@@ -82,6 +83,7 @@ async function fakeFetch(url, init = {}) {
       history: [{ orderStatus: 'Picked-Up', statusCreationDate: '2030-01-02 10:00:00', statusDescription: 'Picked up from the shop' },
         { orderStatus: 'Pending Pick-Up', statusCreationDate: '2030-01-02 08:00:00', statusDescription: 'Order created' }] });
     if (u.pathname === '/v1/webhooks/store') return ok({ data: { webhook: body.webhook } });
+    if (u.pathname === '/v1/order' && init.method === 'DELETE') return ok({});
   }
   if (u.host === 'api.flutterwave.com') {
     if (u.pathname === '/v3/banks/NG') return reply([{ code: '999992', name: 'OPay' }, { code: '50211', name: 'Kuda Bank' }]);
@@ -432,8 +434,72 @@ const live = calls.slice(before).filter((c) => c.url.includes('fezdelivery'));
 check('live Fez: every shop gets its price, from the live address with the key on the call and no sign-in',
   r.list?.some((q) => q.courier_id === 'fez') && live.length === 1 && live[0].url === 'https://api.fezdelivery.co/v1/order/cost'
   && live[0].headers?.['secret-key'] === 'fz-live-key' && !live[0].headers?.Authorization, { list: r.list, live });
+const fezWords = { 'Pending Pick-Up': 'pending', 'Assigned To A Rider': 'rider_assigned', 'Picked-Up': 'picked_up', 'Dispatched': 'in_transit',
+  'Out For Delivery': 'out_for_delivery', 'Delivered': 'delivered', 'Returned': 'returned', 'Cancelled': 'cancelled' };
+check('a rider assigned by Fez is not "out for delivery" before the parcel is even picked up',
+  Object.entries(fezWords).every(([w, s]) => fezStatus(w) === s), Object.keys(fezWords).map((w) => [w, fezStatus(w)]));
 ENV.FEZ_SECRET_KEY = '';
 await sql`update shops set pay_test = false where id = ${shop.id}`;
+
+// ---------- refunds that go back by themselves, changing a courier, and checking shops' bank accounts ----------
+Object.assign(ENV, { FLW_SECRET_KEY: 'FLWSECK-live-1', FEZ_USER_ID: 'G-1234', FEZ_PASSWORD: 'fz-pass' });
+gw.refundFail = false;
+await sql`update refunds set status = 'done' where status = 'due'`; // left by the database tests
+const [paidFlw] = await sql`select order_id, reference from online_payments where reference = ${fInit.tx_ref}`;
+await sql`select refund_online(${paidFlw.order_id}, 1000, 'test refund')`;
+let mark = calls.length;
+r = await post({ action: 'refunds' }, null);
+let rfCall = calls.slice(mark).find((c) => /\/v3\/transactions\/[^/]+\/refund$/.test(c.url));
+let [rf] = await sql`select status from refunds where order_id = ${paidFlw.order_id} order by id desc limit 1`;
+told = (await sql`select count(*)::int n from notifications where order_id = ${paidFlw.order_id} and kind = 'refund' and body like '₦1,000 %'`)[0].n;
+check('a waiting refund goes back through the gateway that took the payment, and the customer is told',
+  r.sent === 1 && rfCall?.url.endsWith('/v3/transactions/FLW' + paidFlw.reference + '/refund') && rfCall.body.amount === 1000 && rf.status === 'done' && told === 1, { r, rfCall, rf, told });
+mark = calls.length;
+r = await post({ action: 'refunds' }, null);
+check('… and is never sent twice', r.claimed === 0 && !calls.slice(mark).some((c) => /refund$/.test(c.url)), r);
+gw.refundFail = true;
+await sql`select refund_online(${paidFlw.order_id}, 500, 'test refund')`;
+r = await post({ action: 'refunds' }, null);
+[rf] = await sql`select status, note from refunds where order_id = ${paidFlw.order_id} order by id desc limit 1`;
+const flagged = (await sql`select count(*)::int n from notifications where user_id = ${ADMIN} and title = 'Refund failed: check it'`)[0].n;
+check('a refund that fails (no balance) is left for you to try again, and you are alerted', r.sent === 0 && rf.status === 'failed' && /Insufficient/.test(rf.note) && flagged >= 1, { r, rf, flagged });
+gw.refundFail = false;
+await sql`update shop_debts set cleared_at = now() where shop_id = ${shop.id} and cleared_at is null`;
+
+// a Fez booking that wasn't picked up: cancelled with Fez, and the cheapest other courier booked at the customer's price
+const f3 = await fezOrder();
+const [fo3] = await sql`select id from orders where public_token = ${f3}`;
+await sql`update orders set delivery_fee = 2550, delivery_by = 'shopdesk', confirmed_at = now(), status = 'out', out_at = now(), amount_paid = items_total + 2550, paid_at = now(),
+  rider_name = 'Fez Delivery', delivery_quote = '{"courier_id":"fez","service_code":"door","name":"Fez Delivery","price":2550,"cost":2350}' where id = ${fo3.id}`;
+await sql`update order_items set packed = true where order_id = ${fo3.id}`;
+await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, status, paid_at, provider, split) values ('SDFEZTEST-3', ${fo3.id}, ${shop.id}, 32550, 2550, 'paid', now(), 'flutterwave', true)`;
+await sql`insert into shipments (order_id, shop_id, sb_order, courier, status, provider, cost, price, created_at) values (${fo3.id}, ${shop.id}, 'FZ99999999', 'Fez Delivery', 'rider_assigned', 'fez', 2350, 2550, now() - interval '30 hours')`;
+r = await post({ action: 'recourier', order: fo3.id }, 'cust');
+check('only the shop can change its courier', /not found/i.test(r.error || ''), r);
+labelId = 'SB-888';
+mark = calls.length;
+r = await post({ action: 'recourier', order: fo3.id }, 'shop');
+const del = calls.slice(mark).find((c) => c.url.endsWith('/v1/order') && c.method === 'DELETE');
+const [moved] = await sql`select o.status, o.delivery_quote->>'price' as price, sh.provider, sh.sb_order, sh.courier from orders o join shipments sh on sh.order_id = o.id where o.id = ${fo3.id}`;
+check('changing the courier cancels Fez, books the cheapest other courier, and the customer’s price stays',
+  r.courier === 'Kwik' && del?.body?.orderNo === 'FZ99999999' && moved?.status === 'out' && moved.provider === 'shipbubble' && moved.sb_order === 'SB-888' && moved.price === '2550',
+  { r, del: del?.body, moved });
+await sql`select money_ship_update('SB-888', '{"status":"picked_up"}')`;
+r = await post({ action: 'recourier', order: fo3.id }, 'shop');
+check('… once it has the parcel it can’t be changed', /already has it/.test(r.error || ''), r);
+
+// your check of every shop's bank account name
+await sql`delete from shops where slug = 'adashop'`;
+await sql`insert into auth.users values ('c7700000-0000-4000-8000-000000000005', 'ada-wears@example.com') on conflict do nothing`;
+await sql`insert into shops (owner_id, name, slug, bank, account_number, account_name, whatsapp, sells, location, status, id_name)
+  values ('c7700000-0000-4000-8000-000000000005', 'Ada Wears', 'adashop', 'Kuda', '2012345678', 'Okafor Ada', '08031110000', 'Clothes', 'Lekki', 'active', 'ADA OKAFOR')`;
+r = await post({ action: 'bankcheck' }, 'shop');
+check('only you can check every shop’s bank account', r.error === 'Not allowed.', r);
+r = await post({ action: 'bankcheck' }, 'admin');
+const ada = r.shops?.find((x) => x.slug === 'adashop'), edge = r.shops?.find((x) => x.slug === 'edgeshop');
+check('the bank’s name is checked against the name the shop gave and the name on its ID, and the account number stays hidden',
+  ada?.ok === true && ada.bank_name === 'ADA OKAFOR' && ada.account === '••••5678' && edge?.ok === false && edge.bank_name === null, r.shops);
+await sql`delete from shops where slug = 'adashop'`;
 
 await sql.begin(async (tx) => { await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`; await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`; });
 await sql.end();

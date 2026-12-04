@@ -40,12 +40,13 @@ Devices that enable alerts in the app receive a push for each event. Open pages 
 
 ## 6. Scheduled jobs
 
-Enable the **pg_cron** and **pg_net** extensions (**Database → Extensions**), then run `schema.sql` once more. It registers two jobs:
+Enable the **pg_cron** and **pg_net** extensions (**Database → Extensions**), then run `schema.sql` once more. It registers these jobs:
 
 | Job | Schedule | Purpose |
 |---|---|---|
 | `shopdesk-tidy` | every 10 minutes | Cancels orders unpaid for 48 hours and returns their stock; closes refunds left unanswered for 48 hours |
 | `shopdesk-email` | every 5 minutes | Asks the `push` function to send email digests that are due |
+| `shopdesk-money` | every 10 minutes | Warns shops about paid delivery orders not sent after 3 days and cancels and refunds them at 5; flags couriers that haven't picked up a day after booking; asks the `money` function to send waiting refunds |
 
 The email job posts to the project's own function URL. When setting up a different Supabase project, update that URL in the scheduling block at the end of `schema.sql`.
 
@@ -76,7 +77,7 @@ Both are off until switched on in **Admin → Payments & delivery**, and the app
 
 Setup:
 
-1. Run the updates in order, `supabase/updates/016.sql` to `039.sql` (020 removes the monthly plan and invites; 021 makes every payment full and adds visitor alerts; 022 adds the ShopDesk chat and "I want this"; 023 adds videos to the ShopDesk chat, in a private `chat-videos` bucket; 024 puts the full link in the approval message; 025 adds ShopDesk's 48-hour decision, ShopDesk in the order chat while it decides, and Admin → Customers; 026 lets shop owners buy from other shops and shows their buying in the Sales tab; 027 adds product descriptions, receipts for paid orders and customers' payment reminders; 028 brings each shop's last-active time up to date; 029 adds saved delivery addresses and Buy again; 030 reserves the link names carts, legal, terms and prohibited; 031 adds test shops for paying online; 032 adds discount codes, the sale banner, notes for the shop, pay links and receipt emails; 033 adds Monnify and Flutterwave beside Paystack; 039 makes the card fee cover Flutterwave's charges), or the full `schema.sql`.
+1. Run the updates in order, `supabase/updates/016.sql` to `039.sql` (020 removes the monthly plan and invites; 021 makes every payment full and adds visitor alerts; 022 adds the ShopDesk chat and "I want this"; 023 adds videos to the ShopDesk chat, in a private `chat-videos` bucket; 024 puts the full link in the approval message; 025 adds ShopDesk's 48-hour decision, ShopDesk in the order chat while it decides, and Admin → Customers; 026 lets shop owners buy from other shops and shows their buying in the Sales tab; 027 adds product descriptions, receipts for paid orders and customers' payment reminders; 028 brings each shop's last-active time up to date; 029 adds saved delivery addresses and Buy again; 030 reserves the link names carts, legal, terms and prohibited; 031 adds test shops for paying online; 032 adds discount codes, the sale banner, notes for the shop, pay links and receipt emails; 033 adds Monnify and Flutterwave beside Paystack; 039 makes the card fee cover Flutterwave's charges; 042 sends refunds back by themselves and watches couriers), or the full `schema.sql`.
 2. **Edge Functions → Deploy a new function**, named `money`, with the contents of `supabase/functions/money/index.ts`. Turn **Enforce JWT verification** off: the function checks who is asking itself, and the webhooks carry no sign-in.
 3. Set these secrets under **Edge Functions → Secrets**. Use test keys while testing and swap in live keys once the accounts are approved:
 
@@ -106,6 +107,10 @@ Monnify and Flutterwave are optional: leave their secrets out and they stay off.
 Each gateway pays the shop's share straight into the shop's own bank account, and ShopDesk's share (delivery, fees) to ShopDesk: Paystack with a subaccount, Monnify with a sub account and a split on each payment, Flutterwave with a subaccount and a flat split. ShopDesk makes the shop's account at each gateway the first time a customer pays that shop that way. Monnify turns on sub accounts and split payments for a business only when asked: email Monnify support from the business account before switching Monnify on.
 
 Testing Pay online before going live: with a test key (`sk_test_…`), only **test shops** can be paid online, and the account-name check on the shop form is off. Mark a shop with **Make test shop** on its page in Admin: it can be paid online even while Pay online is off for everyone, and it stays out of Shops near you. Pay with the gateway's test card on its checkout page; test shops can try every gateway that has keys. When the live key is in, take the mark off (**Stop testing**) and switch Pay online on.
+
+**Refunds.** On an order paid online, a refund goes back to the customer through the gateway that took the payment, with nobody sending it by hand: when the shop answers a problem with Refund, when Admin decides a problem for the customer, when the shop cancels a paid order, and when a paid delivery order isn't sent within 5 days. ShopDesk sends it from its own gateway balance, and the part that had reached the shop comes off the shop's next online sales (until then its customers can only pay online). The card fee and ShopDesk's fee are not refunded. Keep some money in the Flutterwave (and Paystack) balance for refunds: a refund the gateway refuses shows as Failed under **Admin → Payments & delivery → Refunds**, with **Try again**, and you are alerted. Orders paid straight to the shop's account are refunded by the shop, as before.
+
+**Couriers.** Customers hear when a rider is assigned, when the parcel is picked up and when it is out for delivery. A booking not picked up a day later is flagged to the shop and to you, and the shop can tap **Change courier** to cancel it and book the cheapest other courier at the same price for the customer. A courier that cancels or returns a parcel puts the order back with the shop to book again.
 
 The money function's checks run in `tests/functions/money.mjs` (after `tests/db/run.sh`), with Paystack, Monnify, Flutterwave, Shipbubble and sign-in faked.
 

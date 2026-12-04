@@ -55,6 +55,29 @@ export function StatusBanner({ shop, reloadShop, openDesk }) {
   );
 }
 
+// What the shop owes ShopDesk for refunds ShopDesk sent back for it: it comes off the next online sales, and until then
+// its customers pay online only. Loaded again whenever the orders change.
+export function DebtBanner({ orders }) {
+  const [debt, setDebt] = useState(null);
+  useEffect(() => {
+    let on = true;
+    supabase.rpc('my_shop_debt').then(({ data }) => on && setDebt(data || null));
+    return () => {
+      on = false;
+    };
+  }, [orders]);
+  if (!debt || !(debt.left > 0)) return null;
+  return (
+    <div className="banner">
+      <strong>{naira(debt.left)} comes off your next online sales</strong>
+      <span>
+        ShopDesk refunded your customer{debt.items && debt.items.length > 1 ? 's' : ''} for you. Until it's cleared, your
+        customers pay online only, and it comes off each payment before the rest reaches your bank.
+      </span>
+    </div>
+  );
+}
+
 // A refund ShopDesk ordered after a problem: pay it within 48 hours and add the receipt, or the shop's page pauses.
 // Once the receipt is in, the page stays open while the customer checks (if they say it didn't arrive, it pauses again).
 export function RefundBanner({ shop, problems, orders, run, say }) {

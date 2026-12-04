@@ -1,11 +1,13 @@
 // A problem the customer reported, inside the order on the Orders tab. The shop has 48 hours to answer:
-//   Refund        -> send the money back from your bank app, then record how much
+//   Refund        -> paid online: ShopDesk sends it back to the customer by itself, and it comes off the shop's next
+//                    online sales. Paid to the shop's account: send it back from your bank app, then record how much
 //   Send it again -> the order goes back to packing, then to a rider
 //   Explain       -> your side, with photos if they help (your packing photo is the best proof)
 // Then the customer says it's sorted, or asks ShopDesk to decide. If ShopDesk orders a refund, the shop has 48 hours
 // to pay it (and taps "I've sent it"), or its page pauses until the customer confirms.
 import React, { useState } from 'react';
 import { naira, toInt } from '../lib/money.js';
+import { money } from '../lib/moneyApi.js';
 import { atText } from '../lib/dates.js';
 import { errText } from '../lib/helpers.js';
 import { uploadOrderPhoto } from '../lib/photos.js';
@@ -23,7 +25,7 @@ function chipFor(p, st) {
     : ['owe', 'Decided · customer was right'];
 }
 
-export function ProblemPanel({ o, p, code, run, say }) {
+export function ProblemPanel({ o, p, code, run, say, online = false }) {
   const st = problemState(p);
   const [mode, setMode] = useState(null);
   const [amount, setAmount] = useState('');
@@ -49,7 +51,9 @@ export function ProblemPanel({ o, p, code, run, say }) {
       for (const f of files) paths.push(await uploadOrderPhoto(o.id, 'v', f));
       if (usePack && o.packing_photo) paths.unshift(o.packing_photo);
       const done = {
-        refund: 'Refund recorded. The customer confirms when it lands.',
+        refund: online
+          ? `${naira(toInt(amount))} is going back to the customer.`
+          : 'Refund recorded. The customer confirms when it lands.',
         resend: `${code} is back in packing.`,
         explain: 'Answer sent.',
       }[mode];
@@ -65,6 +69,7 @@ export function ProblemPanel({ o, p, code, run, say }) {
         done,
       );
       if (ok) setMode(null);
+      if (ok && mode === 'refund' && online) money('refunds').catch(() => {});
     } catch (e) {
       say(errText(e));
     }
@@ -110,9 +115,14 @@ export function ProblemPanel({ o, p, code, run, say }) {
         <div className="stack-sm">
           {mode === 'refund' && (
             <>
-              <p className="note">They paid {naira(o.amount_paid)}.</p>
+              <p className="note">
+                They paid {naira(o.amount_paid)}
+                {online
+                  ? ' online. ShopDesk sends the refund to their card or account now, and it comes off your next online sales.'
+                  : '.'}
+              </p>
               <div className="field">
-                <label htmlFor={'ra' + o.id}>How much did you send back? (₦)</label>
+                <label htmlFor={'ra' + o.id}>{online ? 'How much to refund? (₦)' : 'How much did you send back? (₦)'}</label>
                 <input
                   id={'ra' + o.id}
                   inputMode="numeric"
@@ -137,7 +147,9 @@ export function ProblemPanel({ o, p, code, run, say }) {
                   ? 'e.g. It left the shop sealed and complete. See the packing photo.'
                   : mode === 'resend'
                     ? 'e.g. Sending the right size today, with Musa.'
-                    : 'e.g. Sorry about this. I sent ₦3,000 back to your bank.'
+                    : online
+                      ? 'e.g. Sorry about this. Your money is on its way back.'
+                      : 'e.g. Sorry about this. I sent ₦3,000 back to your bank.'
               }
             />
           </div>
@@ -204,11 +216,13 @@ export function ProblemPanel({ o, p, code, run, say }) {
         (p.owed_paid_at ? (
           <p className="note">
             Refund of {naira(p.owed_amount)}{' '}
-            {p.owed_cleared_by === 'auto'
-              ? 'counted as received.'
-              : p.owed_cleared_by === 'admin'
-                ? 'closed by ShopDesk.'
-                : 'confirmed.'}
+            {p.owed_cleared_by === 'shopdesk'
+              ? 'sent to the customer by ShopDesk. It comes off your next online sales.'
+              : p.owed_cleared_by === 'auto'
+                ? 'counted as received.'
+                : p.owed_cleared_by === 'admin'
+                  ? 'closed by ShopDesk.'
+                  : 'confirmed.'}
           </p>
         ) : (
           <div className="slip">

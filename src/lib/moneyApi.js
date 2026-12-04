@@ -46,12 +46,14 @@ export async function money(action, body = {}) {
 const STATUS = {
   pending: 'Booked · waiting for pickup',
   confirmed: 'Booked · waiting for pickup',
+  rider_assigned: 'Rider coming to pick it up',
   picked_up: 'Picked up',
   in_transit: 'On the way',
   out_for_delivery: 'Out for delivery',
   completed: 'Delivered',
   delivered: 'Delivered',
   cancelled: 'Cancelled by the courier',
+  returned: 'Returned to the shop',
 };
 export const shipStatus = (s) =>
   STATUS[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Booked');

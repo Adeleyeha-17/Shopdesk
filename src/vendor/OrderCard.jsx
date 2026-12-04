@@ -34,7 +34,7 @@ import {
 import { copyText, telLink, errText, orderCode, ngMobile } from '../lib/helpers.js';
 import { payMessage, payOnlineMessage } from './orderText.js';
 import { hasPin, mapLink } from '../lib/products.js';
-import { useMoneySwitches } from '../lib/moneyApi.js';
+import { useMoneySwitches, money } from '../lib/moneyApi.js';
 import { CourierPrices, CourierBook, CourierTrack } from './Courier.jsx';
 import { RiderLive } from './RiderLive.jsx';
 import { ReceiptSheet, receiptFromShopOrder } from '../shared/Receipt.jsx';
@@ -156,6 +156,7 @@ export function OrderCard({
   goShop,
   products,
   problem,
+  online = false,
   unreadChat = 0,
   openChat = false,
   focused = false,
@@ -413,12 +414,16 @@ export function OrderCard({
           </div>
         </>
       )}
-      {o.status === 'awaiting' &&
-        o.amount_paid === 0 &&
-        !saysPaidToday(o) &&
+      {((o.status === 'awaiting' && o.amount_paid === 0 && !saysPaidToday(o)) || (o.status === 'paid' && online)) &&
         (sure ? (
           <div className="slip">
             <span className="label">Why cancel {code}? The customer sees this.</span>
+            {o.status === 'paid' && (
+              <span className="sub">
+                The customer paid online, so ShopDesk sends their money back to them by itself. It comes off your next online
+                sales.
+              </span>
+            )}
             <div className="filters" role="radiogroup" aria-label="Why cancel">
               {CANCEL_REASONS.map(([k, label]) => (
                 <button
@@ -446,15 +451,19 @@ export function OrderCard({
               <button
                 className="btn small"
                 disabled={!sure.reason || (sure.reason === 'other' && sure.note.trim().length < 3)}
-                onClick={() =>
-                  run(
+                onClick={async () => {
+                  const paid = o.status === 'paid';
+                  const ok = await run(
                     'cancel_order',
                     { p_order: o.id, p_reason: sure.reason, p_note: sure.note },
-                    `${code} cancelled. Items are back in stock.`,
-                  )
-                }
+                    paid
+                      ? `${code} cancelled. The customer's money is going back to them.`
+                      : `${code} cancelled. Items are back in stock.`,
+                  );
+                  if (ok && paid) money('refunds').catch(() => {});
+                }}
               >
-                Cancel {code}
+                {o.status === 'paid' ? `Cancel and refund ${code}` : `Cancel ${code}`}
               </button>
               <button className="btn small ghost" onClick={() => setSure(null)}>
                 Keep it
@@ -468,7 +477,7 @@ export function OrderCard({
             </button>
           </div>
         ))}
-      {courier && (o.status === 'out' || o.status === 'delivered') && <CourierTrack o={o} />}
+      {courier && (o.status === 'out' || o.status === 'delivered') && <CourierTrack o={o} code={code} run={run} />}
       {o.status === 'out' && !pickup && !courier && (
         <div className="slip">
           <span className="label">With {o.rider_name}</span>
@@ -603,7 +612,7 @@ export function OrderCard({
             : 'Waiting for the customer to confirm.'}
         </p>
       )}
-      {problem && <ProblemPanel o={o} p={problem} code={code} run={run} say={say} />}
+      {problem && <ProblemPanel o={o} p={problem} code={code} run={run} say={say} online={online} />}
       {o.customer_id && (
         <div className="btns">
           <button className={'btn small ghost chat-btn' + (chat ? ' on' : '')} onClick={() => setChat(!chat)}>

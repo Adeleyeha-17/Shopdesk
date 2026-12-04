@@ -1000,6 +1000,12 @@ await step('a slow week: the Sales tab offers a quick sale; one tap starts the c
   const dow = new Date(Date.now() + 3600e3).getUTCDay();
   if (dow === 1 || dow === 2) return console.log('      (Monday or Tuesday: the slow-week card waits until Wednesday)');
   await as('Shop owner');
+  // the earlier steps sold a lot this week: move those sales back a week, so this week is slow whatever the day
+  await patch((S) =>
+    S.orders.forEach((o) => {
+      if (o.paid_at && Date.parse(o.paid_at) > Date.now() - 6 * 864e5) o.paid_at = new Date(Date.parse(o.paid_at) - 7 * 864e5).toISOString();
+    }),
+  );
   await nav('Sales');
   await p.locator('.slow-card:has-text("Sales are slower this week")').waitFor();
   await p.locator('.slow-card .filter:text-is("15%")').click();

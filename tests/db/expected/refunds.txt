@@ -1,0 +1,77 @@
+R1 the shop cancels a paid online order that has not gone out: it is cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|out_of_stock, 20, 11000|11000|due, 11000, the message to the shop):
+
+cancelled|out_of_stock
+20
+11000|11000|due
+11000
+₦11,000 for KC-87 is going back to the customer. ShopDesk sends it, and ₦11,000 of it comes off your next online sales. Until then your customers pay online only.
+R1b the customer hears it was cancelled (expect the alert):
+KC-87 was cancelled: out of stock.
+R2 while the shop owes, its customers pay online only: on the shop page and on a new order (expect true, then true); the shop sees what it owes (expect 11000):
+true
+true
+11000
+R2b nobody but the database can start a refund or send one (expect permission denied twice):
+psql:refunds.sql:56: ERROR:  permission denied for function refund_online
+psql:refunds.sql:57: ERROR:  permission denied for function money_tidy
+R3 the next online sale pays it off: 11000 is kept from the shop share and it owes nothing after (expect 11000, 0, false):
+11000
+0
+false
+R4 a problem on that order: the shop answers Refund, which goes back by itself; more than was paid online is refused (expect the limit, then 5000|5000|due, true, the customer alert, 5000 owed):
+
+psql:refunds.sql:71: ERROR:  Enter the amount to refund (up to ₦11,000).
+CONTEXT:  PL/pgSQL function answer_problem(bigint,text,text,integer,text[]) line N at RAISE
+
+5000|5000|due
+t
+KC-89: refund of ₦5,000 is going back to your card or account.
+5000
+R5 you decide another problem for the customer: the refund goes back now and the shop is never paused for it; above what can go back is refused (expect the limit, then shopdesk|t|f, 3000 owed (the 5000 from R4 came off this sale), both alerts):
+
+psql:refunds.sql:87: ERROR:  The refund must be between ₦1 and ₦11,000.
+CONTEXT:  PL/pgSQL function admin_decide_problem(bigint,text,text,integer) line N at RAISE
+
+shopdesk|true|false
+3000
+ShopDesk refunded the customer ₦3,000. It comes off your next online sales.
+You were right. ₦3,000 is going back to your card or account.
+R6 an order paid to the shop account cannot be cancelled once paid (expect the error):
+psql:refunds.sql:99: ERROR:  Only unpaid orders, or orders paid online that haven't gone out, can be cancelled.
+CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
+R7 a paid delivery order not sent: warned once at 3 days, cancelled and refunded at 5 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
+1
+Send KC-92 now|It's paid. Send it by 
+0
+1
+cancelled|not_sent
+11000
+KC-92 was cancelled: the shop didn't send it in time.
+R8 a courier booked a day ago and not picked up: the shop and you are told once (expect 1, the shop alert, the admin alert, then 0):
+1
+Fez Delivery hasn't picked up KC-93
+Courier late · KC-93
+0
+R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order); then the courier cannot be changed (expect the error):
+KC-93: picked up from the shop. It's on its way to you.
+KC-93: out for delivery. Keep your phone close: the rider will call.
+psql:refunds.sql:127: ERROR:  The courier already has it, so it can't be changed now.
+CONTEXT:  PL/pgSQL function money_recourier_info(bigint) line N at RAISE
+R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
+paid|true
+0
+Courier sent it back|Fez Delivery couldn't deliver KC-94. Book again or use your own rider within 5 days, or the customer is refunded.
+KC-94: the courier couldn't deliver it. The shop is sending it again.
+R11 changing the courier: the shop gets what is needed, then the order goes back with the new courier at the customer price (expect fez|FZ0008|Fez Delivery|fez, then paid|Kwik|3500):
+fez|FZ0008|Fez Delivery|fez
+
+paid|Kwik|3500
+R12 the money function says how a refund went: the customer hears when it is sent; a failed one alerts you, and you can try it again (expect the customer alert, the admin alert, then due):
+
+Refund on its way|₦5,000 for KC-89 is going back to your card or account. Banks take 1 to 7 working days to show it.
+
+Refund failed: check it
+
+due
+R13 the customer order page shows the refund (expect 5000|done):
+5000|done

@@ -18,7 +18,7 @@ import { VendorFrame } from './VendorFrame.jsx';
 import { SetUpShop } from './SetUpShop.jsx';
 import { VerifyStep } from './Verify.jsx';
 import { GetStarted } from './GetStarted.jsx';
-import { StatusBanner, ShopDeskNotices, RefundBanner } from './Banners.jsx';
+import { StatusBanner, ShopDeskNotices, RefundBanner, DebtBanner } from './Banners.jsx';
 import { ShopDeskSheet, ShopDeskBanner, shopDeskFromUrl } from './ShopDeskChat.jsx';
 import { SalesTab } from './SalesTab.jsx';
 import { OrdersTab } from './OrdersTab.jsx';
@@ -334,6 +334,7 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
         <StatusBanner shop={shop} reloadShop={reloadShop} openDesk={openDesk} />
         {!desk && <ShopDeskBanner unread={deskUnread} open={openDesk} />}
         <RefundBanner shop={shop} problems={data.problems} orders={data.orders} run={run} say={say} />
+        <DebtBanner orders={data.orders} />
         <ShopDeskNotices />
         <AlertsPrompt who="shop" userId={userId} />
         {loadErr && data.loaded && (

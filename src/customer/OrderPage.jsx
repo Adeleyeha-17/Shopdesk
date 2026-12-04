@@ -68,6 +68,25 @@ function headlineFor(o, pickup, feeWait) {
   return "Waiting for your payment";
 }
 
+// Money going back to the customer (sent by ShopDesk through the way they paid).
+function RefundsSlip({ refunds }) {
+  const total = refunds.filter((r) => r.status !== "failed").reduce((n, r) => n + r.amount, 0);
+  const done = refunds.every((r) => r.status === "done");
+  const stuck = refunds.some((r) => r.status === "failed");
+  return (
+    <div className="slip">
+      <span className="label">Refund · {naira(total)}</span>
+      <span className="sub">
+        {stuck
+          ? "Your refund is taking longer. ShopDesk is on it and will message you here."
+          : done
+            ? `Sent back to your card or account on ${atText(refunds[refunds.length - 1].at)}. Banks take 1 to 7 working days to show it.`
+            : "Going back to your card or account now."}
+      </span>
+    </div>
+  );
+}
+
 // "Ask someone to pay": a link to send to someone else. It shows them the shop, the items and the amount, never your
 // address or phone, and they can pay by transfer or online without an account.
 function AskToPay({ o, left, big }) {
@@ -809,6 +828,7 @@ export function OrderPage({ token }) {
           }}
         />
       )}
+      {pay && pay.refunds && pay.refunds.length > 0 && <RefundsSlip refunds={pay.refunds} />}
       {o.problem && (
         <CustomerProblem
           p={o.problem}

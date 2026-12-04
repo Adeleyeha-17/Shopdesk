@@ -46,6 +46,9 @@ export function MoneyPage({ say }) {
   const [err, setErr] = useState("");
   const [wants, setWants] = useState(null); // how many shops tapped "I want this"
   const [debts, setDebts] = useState([]); // refunds ShopDesk made that shops are paying back from their next sales
+  const [refunds, setRefunds] = useState([]); // money going back to customers
+  const [banks, setBanks] = useState(null); // each shop's bank account name, as the bank has it
+  const [checking, setChecking] = useState(false);
   const load = useCallback(
     () =>
       supabase.rpc("admin_money").then(({ data, error }) => {
@@ -71,6 +74,9 @@ export function MoneyPage({ say }) {
     supabase
       .rpc("admin_shop_debts")
       .then(({ data, error }) => !error && setDebts(data || []));
+    supabase
+      .rpc("admin_refunds")
+      .then(({ data, error }) => !error && setRefunds(data || []));
     money("status")
       .then(setKeys)
       .catch((e) => setKeys({ error: e.message }));
@@ -83,6 +89,23 @@ export function MoneyPage({ say }) {
     }
     say(done);
     load();
+  }
+  async function retry(x) {
+    const { error } = await supabase.rpc("admin_retry_refund", { p_id: x.id });
+    if (error) return setErr(errText(error));
+    await money("refunds").catch(() => {});
+    const { data } = await supabase.rpc("admin_refunds");
+    setRefunds(data || []);
+    say(`Tried ${x.code} again.`);
+  }
+  async function checkBanks() {
+    setChecking(true);
+    try {
+      setBanks((await money("bankcheck")).shops);
+    } catch (e) {
+      setErr(e.message);
+    }
+    setChecking(false);
   }
   async function forgive(x) {
     const { error } = await supabase.rpc("admin_forgive_debt", { p_id: x.id });
@@ -466,6 +489,131 @@ export function MoneyPage({ say }) {
                     <td>{dayOf(s.created_at)}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="panel flush">
+        <div className="panel-head pad">
+          <h3>Refunds</h3>
+          <span className="sub">
+            Sent back through the way the customer paid. A failed one needs
+            money in your Flutterwave or Paystack balance: top it up, then try
+            again.
+          </span>
+        </div>
+        {refunds.length === 0 ? (
+          <p className="note" style={{ padding: "0 20px 20px" }}>
+            No refunds yet.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Shop</th>
+                  <th>Why</th>
+                  <th className="r">Amount</th>
+                  <th className="r">Shop pays back</th>
+                  <th>Where it is</th>
+                  <th>When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {refunds.map((x) => (
+                  <tr key={x.id}>
+                    <td className="ocode">{x.code}</td>
+                    <td className="name">{x.shop}</td>
+                    <td>{x.reason}</td>
+                    <td className="r num">{naira(x.amount)}</td>
+                    <td className="r num">{naira(x.shop_part)}</td>
+                    <td>
+                      <span
+                        className={
+                          "chip " +
+                          (x.status === "done"
+                            ? "paid"
+                            : x.status === "failed"
+                              ? "owe"
+                              : "new")
+                        }
+                        title={x.note || ""}
+                      >
+                        {x.status === "done"
+                          ? "Sent"
+                          : x.status === "failed"
+                            ? "Failed"
+                            : "Sending"}
+                      </span>
+                      {x.status === "failed" && (
+                        <button className="linkbtn" onClick={() => retry(x)}>
+                          Try again
+                        </button>
+                      )}
+                    </td>
+                    <td>{dayOf(x.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="panel flush">
+        <div className="panel-head pad">
+          <h3>Shops' bank accounts</h3>
+          <span className="sub">
+            Asks the bank for the name on each shop's account and compares it
+            with the name the shop gave and the name on its ID.
+          </span>
+        </div>
+        <div className="btns" style={{ padding: "0 20px 16px" }}>
+          <button
+            className={"btn small" + (checking ? " busy" : "")}
+            onClick={checkBanks}
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Check every shop"}
+          </button>
+        </div>
+        {banks && (
+          <div className="table-wrap">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th>Shop</th>
+                  <th>Bank</th>
+                  <th>Name at the bank</th>
+                  <th>Name they gave</th>
+                  <th>Name on ID</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...banks]
+                  .sort((a, b) => Number(a.ok) - Number(b.ok))
+                  .map((x) => (
+                    <tr key={x.id}>
+                      <td className="name">{x.name}</td>
+                      <td>
+                        {x.bank} {x.account}
+                      </td>
+                      <td>{x.bank_name || "Not found"}</td>
+                      <td>{x.saved || "–"}</td>
+                      <td>{x.id_name || "–"}</td>
+                      <td>
+                        <span className={"chip " + (x.ok ? "paid" : "owe")}>
+                          {x.ok
+                            ? "Matches"
+                            : x.bank_name
+                              ? "Names differ"
+                              : "Account not found"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

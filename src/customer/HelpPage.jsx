@@ -25,7 +25,7 @@ const FOR_BUYERS = [
   ],
   [
     'Something is wrong with my order. What do I do?',
-    'Open the order and tap Report a problem, up to 3 days after it arrives. Add photos for a wrong, damaged or missing item. The shop has 48 hours to refund you, send it again or explain. If it is not sorted, ask ShopDesk to decide, and we decide within 48 hours.',
+    'Open the order and tap Report a problem, up to 3 days after it arrives. Add photos for a wrong, damaged or missing item. The shop has 48 hours to refund you, send it again or explain. If it is not sorted, ask ShopDesk to decide, and we decide within 48 hours. If you paid online, a refund goes straight back to your card or account.',
   ],
   [
     'How do I get a receipt?',
@@ -61,7 +61,11 @@ const FOR_SHOPS = [
   ],
   [
     'A customer reported a problem. What now?',
-    'Answer within 48 hours: refund, send it again, or explain in the order chat. If you and the customer cannot sort it out, ShopDesk reads the chat and photos and decides. If ShopDesk decides on a refund, pay it within 48 hours and add the transfer receipt, or your shop stops taking orders until you do.',
+    'Answer within 48 hours: refund, send it again, or explain in the order chat. If you and the customer cannot sort it out, ShopDesk reads the chat and photos and decides. On an order paid online, a refund goes back to the customer by itself and comes off your next online sales. On an order paid to your account, if ShopDesk decides on a refund, pay it within 48 hours and add the transfer receipt, or your shop stops taking orders until you do.',
+  ],
+  [
+    "What if I can't send a paid order?",
+    'Cancel it on the order and the customer is refunded. A delivery order paid online and not sent within 5 days is cancelled and refunded by itself: you are reminded at 3 days. The refund comes off your next online sales.',
   ],
   [
     'How do I reach ShopDesk?',

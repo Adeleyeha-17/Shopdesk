@@ -149,7 +149,11 @@ export function CustomerProblem({ p, token, reload, setMsg }) {
 
       {p.status === 'answered' && p.reply === 'refund' && (
         <>
-          <p className="note">Did the money arrive?</p>
+          <p className="note">
+            {p.refund_auto
+              ? `ShopDesk is sending ${naira(p.refund_amount)} back to your card or account. Banks take 1 to 7 working days. Did it arrive?`
+              : 'Did the money arrive?'}
+          </p>
           <div className="btns">
             <button className="btn" onClick={() => act('refund_received', 'Thanks. Closed.')} disabled={busy}>
               The refund arrived
@@ -223,6 +227,15 @@ function OwedSlip({ p, act, busy }) {
       It didn't arrive
     </button>
   );
+  if (p.owed_cleared_by === 'shopdesk') {
+    return (
+      <div className="slip">
+        <span className="sub">
+          ShopDesk sent {naira(p.owed_amount)} back to your card or account. Banks take 1 to 7 working days to show it.
+        </span>
+      </div>
+    );
+  }
   if (p.owed_paid_at) {
     const late = p.owed_cleared_by === 'auto' && new Date(p.owed_paid_at) > new Date(Date.now() - 7 * DAY);
     return (

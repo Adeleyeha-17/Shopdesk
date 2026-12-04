@@ -11,6 +11,7 @@ import { naira } from '../lib/money.js';
 import { useShipment, ShipmentView } from '../shared/Shipment.jsx';
 
 const FRESH = 6 * 864e5;
+const STUCK = 864e5; // a day after booking with no pickup
 const saved = (o) => {
   const q = o.delivery_quotes;
   return q && Array.isArray(q.list) && q.list.length && Date.now() - new Date(q.at).getTime() < FRESH ? q.list : null;
@@ -129,8 +130,10 @@ export function CourierBook({ o, code, run, allPacked }) {
   );
 }
 
-export function CourierTrack({ o }) {
+export function CourierTrack({ o, code, run }) {
   const [sh, setSh, refresh] = useShipment({ order: o.id });
+  const [booked, setBooked] = useState(null); // when it was booked
+  const [busy, setBusy] = useState(false);
   // the courier's news, now and every minute while it's on its way
   useEffect(() => {
     if (o.status !== 'out') return undefined;
@@ -142,13 +145,48 @@ export function CourierTrack({ o }) {
     let on = true;
     supabase
       .from('shipments')
-      .select('courier, status, tracking_url, tracking_code, steps, rider')
+      .select('courier, status, tracking_url, tracking_code, steps, rider, created_at')
       .eq('order_id', o.id)
       .maybeSingle()
-      .then(({ data }) => on && data && setSh(data));
+      .then(({ data }) => {
+        if (!on || !data) return;
+        setSh(data);
+        setBooked(data.created_at);
+      });
     return () => {
       on = false;
     };
   }, [o.id, o.status, setSh]);
-  return <ShipmentView sh={sh} />;
+  // not picked up a day after booking: cancel it with that courier and book the cheapest other one
+  const waiting = sh && ['pending', 'confirmed', 'rider_assigned'].includes(sh.status);
+  const stuck = o.status === 'out' && waiting && booked && Date.now() - new Date(booked).getTime() > STUCK;
+  async function change() {
+    if (!run) return;
+    setBusy(true);
+    await run(
+      () => money('recourier', { order: o.id }),
+      null,
+      (r) => `${code || 'The order'} is booked with ${(r && r.courier) || 'another courier'}.`,
+    );
+    setBusy(false);
+  }
+  return (
+    <>
+      <ShipmentView sh={sh} />
+      {stuck && (
+        <div className="slip">
+          <span className="label">Not picked up yet</span>
+          <span className="sub">
+            {sh.courier} was booked over a day ago and hasn't collected it. Change to another courier: the customer's price
+            stays the same.
+          </span>
+          <div className="btns">
+            <button className={'btn small' + (busy ? ' busy' : '')} onClick={change} disabled={busy}>
+              {busy ? 'Changing…' : 'Change courier'}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }

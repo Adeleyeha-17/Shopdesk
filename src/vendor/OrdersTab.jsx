@@ -1,7 +1,7 @@
 // The Orders tab: orders grouped into Not paid, To send, Done, Messages and Problems. Each order is an OrderCard.
 // The search box finds an order by its code (BB-1043, or just 1043), the customer's name or phone, or an item.
 // Opened from a phone alert, it shows just that order (and opens its chat for a message).
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira, owes, needsFee } from '../lib/money.js';
 import { isActive, problemState } from '../lib/problems.js';
@@ -49,6 +49,11 @@ export function OrdersTab({ shop, data, run, say, unread, focus, setFocus, setTa
   const problems = data.problems || [];
   const problemOf = {};
   problems.forEach((p) => (problemOf[p.order_id] = p));
+  // orders paid online: a refund on them goes back to the customer by itself
+  const paidOnline = useMemo(
+    () => new Set((data.payments || []).filter((p) => p.method === 'online').map((p) => p.order_id)),
+    [data.payments],
+  );
   const groups = {
     owing: (o) => o.status === 'awaiting' || o.status === 'part',
     send: (o) => o.status === 'paid' || o.status === 'out',
@@ -168,6 +173,7 @@ export function OrdersTab({ shop, data, run, say, unread, focus, setFocus, setTa
               goShop={setTab ? () => setTab('shop') : undefined}
               products={data.products}
               problem={problemOf[o.id]}
+              online={paidOnline.has(o.id)}
               unreadChat={chats[o.id] || 0}
               openChat={!!focus && focus.chat && focus.id === o.id}
               focused={!!focus && focus.id === o.id}

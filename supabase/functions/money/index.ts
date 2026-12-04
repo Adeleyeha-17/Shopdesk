@@ -150,10 +150,10 @@ export function makeApi(env, fetcher) {
     if (g === 'flutterwave') return get('FLW_SECRET_KEY') ? (/_TEST/i.test(get('FLW_SECRET_KEY')) ? 'test' : 'live') : null;
     return null;
   };
-  const ship = (path, body) => {
+  const ship = (path, body, method) => {
     const key = get('SHIPBUBBLE_API_KEY');
     if (!key) throw say('ShopDesk Delivery isn’t set up yet. Use your own rider for now.');
-    return call(SHIPBUBBLE, path, key, body);
+    return call(SHIPBUBBLE, path, key, body, method);
   };
 
   // Fez: every call carries the organisation's secret key (FEZ_SECRET_KEY, from Developers > Manage API Key on the Fez
@@ -444,8 +444,10 @@ export function fezStatus(x) {
   const st = String(x || '').toLowerCase();
   if (/^delivered|delivery successful/.test(st)) return 'delivered';
   if (/cancel/.test(st)) return 'cancelled';
-  if (/out for delivery|with rider|assigned/.test(st)) return 'out_for_delivery';
-  if (/picked[\s-]?up/.test(st)) return 'picked_up';
+  if (/return/.test(st)) return 'returned';
+  if (/out for delivery|with rider/.test(st)) return 'out_for_delivery';
+  if (/picked[\s-]?up/.test(st)) return /pending/.test(st) ? 'pending' : 'picked_up';
+  if (/assigned/.test(st)) return 'rider_assigned';
   if (/^pending|drop[\s-]?off|awaiting/.test(st)) return 'pending';
   if (/dispatch|transit|arrived|hub|sort/.test(st)) return 'in_transit';
   return st.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'pending';
@@ -750,8 +752,8 @@ const GATE = {
     async refund(api, p) {
       if (!p.gateway_id) throw new Error('no Monnify transaction reference');
       await api.monnify('/api/v1/refunds/initiate-refund', {
-        transactionReference: p.gateway_id, refundReference: 'R' + p.reference, refundAmount: p.refund_amount,
-        refundReason: 'Paid twice or after the order closed', customerNote: 'Refund from ShopDesk',
+        transactionReference: p.gateway_id, refundReference: p.refund_ref || 'R' + p.reference, refundAmount: p.refund_amount,
+        refundReason: p.refund_reason || 'Paid twice or after the order closed', customerNote: 'Refund from ShopDesk',
       });
     },
   },
@@ -852,6 +854,40 @@ export async function refund(sql, api, ref) {
   }
   await sql`select public.money_refund_result(${ref}, ${ok}, ${note || null})`;
 }
+
+// Refunds waiting to go back (from refund_online in the database): each is claimed first, so it is never sent twice.
+// A refund that fails is not tried again by itself: you are alerted, and can try it again from Payments & delivery.
+export async function sendRefunds(sql, api, limit = 10) {
+  const rows = await sql`update public.refunds r set status = 'sending'
+    where r.id in (select id from public.refunds where status = 'due' order by id limit ${limit} for update skip locked)
+    returning r.id, r.amount, r.reason, r.payment_ref`;
+  let sent = 0;
+  for (const r of rows) {
+    const p = (await sql`select * from public.online_payments where reference = ${r.payment_ref}`)[0];
+    let ok = true, note = '';
+    try {
+      if (!p || !GATE[p.provider]) throw new Error('payment not found');
+      await GATE[p.provider].refund(api, { ...p, refund_amount: r.amount, refund_ref: 'RF' + r.id + '-' + p.reference, refund_reason: r.reason || 'Refund' });
+      sent++;
+    } catch (e) {
+      ok = false;
+      note = String(e.body?.message || e.message || 'refund failed').slice(0, 180);
+      console.error('refund ' + r.id + ': ' + note);
+    }
+    await sql`select public.money_refund_sent(${r.id}::bigint, ${ok}, ${note || null})`;
+  }
+  return { claimed: rows.length, sent };
+}
+
+// Asks the courier to cancel a booking that hasn't been picked up. Fez: DELETE /order. Shipbubble: cancel the label.
+async function cancelCourier(api, provider, no) {
+  if (provider === 'fez') return api.fez('/order', { orderNo: no }, 'DELETE');
+  return api.ship('/shipping/labels/cancel/' + encodeURIComponent(no), {}, 'POST');
+}
+
+// The same names, spelt the same, none missing or extra, in any order (same rule as same_names in the database).
+const nameKey = (t) => String(t || '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(/\s+/).filter(Boolean).sort().join(' ');
+export const sameNames = (a, b) => !!nameKey(a) && nameKey(a) === nameKey(b);
 
 // A payment already started for this order may have gone through (the customer pays, the page is slow, they tap Pay
 // again): check those first, so the same order is never paid twice.
@@ -1004,6 +1040,57 @@ const ACTIONS = {
     if (!known) return { paid: false, status: 'unknown' };
     if (known.status === 'paid') return { paid: true };
     return confirmPayment(sql, api, ref);
+  },
+
+  // Sends the refunds that are waiting (the database asks every 10 minutes; the app asks right after a refund is made).
+  async refunds({ sql, api }) {
+    return sendRefunds(sql, api);
+  },
+
+  // The courier hasn't picked up: cancel it with them and book the cheapest other courier. The customer's price stays.
+  async recourier({ sql, api, uid, body }) {
+    if (!uid) throw say('Sign in again.');
+    const id = Number(body.order);
+    const r = await asUser(sql, uid, (tx) => one(tx`select public.money_recourier_info(${id}) as r`));
+    const list = await fetchQuotes(sql, api, r.info);
+    const other = list.filter((q) => q.courier_id !== r.courier_id && q.name !== r.courier).sort((a, b) => a.cost - b.cost)[0];
+    if (!other) throw say('No other courier can take it right now. Try again later, or use your own rider.');
+    try {
+      await cancelCourier(api, r.provider, r.sb_order);
+    } catch (e) {
+      if (e instanceof Say) throw e;
+      console.error('courier cancel ' + r.sb_order + ': ' + e.message);
+      await sql`select public.notify_admins('courier_late', 'Couldn’t cancel a courier', ${r.courier + ' · ' + r.sb_order + ': ' + String(e.message).slice(0, 120)}, '/admin#money')`.catch(() => {});
+      throw say(r.courier + ' wouldn’t cancel it. ShopDesk has been told and will sort it out.');
+    }
+    await asUser(sql, uid, (tx) => tx`select public.money_unbook(${id}, ${sql.json(other)})`);
+    const info = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    const s = await bookCourier(sql, api, info.quote, info.info);
+    await asUser(sql, uid, (tx) => tx`select public.money_save_shipment(${id}, ${sql.json(s)})`);
+    return { courier: s.courier, status: s.status };
+  },
+
+  // Admin: the name each shop's bank has on its account, beside the name the shop gave and the name on its ID.
+  async bankcheck({ sql, api, uid }) {
+    const admin = uid && (await asUser(sql, uid, (tx) => one(tx`select public.is_admin() as r`)));
+    if (!admin) throw say('Not allowed.');
+    if (!lookupVia(api)) throw say('Add live keys for Flutterwave, Paystack or Monnify first.');
+    const shops = await sql`select id, name, slug, status, bank, account_number, account_name, id_name from public.shops
+      where status in ('active', 'pending') and account_number ~ '^[0-9]{10}$' and bank <> 'Other bank' order by name`;
+    const out = [];
+    for (let i = 0; i < shops.length; i += 4) {
+      const part = await Promise.all(shops.slice(i, i + 4).map(async (s) => {
+        const found = (await findAccount(api, s.account_number, [s.bank]))[0];
+        const bankName = found ? found.account_name : null;
+        return {
+          id: s.id, name: s.name, slug: s.slug, status: s.status, bank: s.bank, account: '••••' + s.account_number.slice(-4),
+          saved: s.account_name, bank_name: bankName, id_name: s.id_name,
+          ok: !!bankName && sameNames(bankName, s.account_name) && (!s.id_name || sameNames(bankName, s.id_name)),
+        };
+      }));
+      out.push(...part);
+    }
+    return { shops: out };
   },
 
   // The shop typed its account number: which bank is it, and whose name is on it. bank: the one the shop picked, if any.

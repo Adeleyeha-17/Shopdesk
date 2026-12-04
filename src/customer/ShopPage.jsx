@@ -31,6 +31,13 @@ import { VerifiedTick } from '../shared/VerifiedTick.jsx';
 // "₦8,000 ₦9,500": the price to pay, with the old one crossed out during a sale
 // an address that already says where it is near (saved with a landmark before)
 const LANDMARK = /\b(near|opposite|beside|behind|after|before|close to|by)\b/i;
+// A landmark that only repeats the street or area ("near Obawole" for an Obawole address) doesn't help the rider.
+const words = (s) => String(s || '').toLowerCase().replace(/\b(near|opposite|beside|behind|after|before|close to|by|the|street|st|road|rd|avenue|ave|close|estate|area)\b/g, ' ').match(/[a-z0-9]+/g) || [];
+function repeatsAddress(landmark, address) {
+  const l = words(landmark);
+  const a = new Set(words(address));
+  return l.length > 0 && l.every((w) => a.has(w));
+}
 
 function Price({ x }) {
   return (
@@ -497,7 +504,7 @@ export function ShopPage({ slug, step = 'shop' }) {
   // Paying for yourself: by bank app or card when this shop can be paid online (a ShopDesk Delivery order is paid online
   // only), or straight to the shop. It's paid right after it's placed when the total is already known: a pick-up, or a
   // delivery the shop doesn't charge for.
-  const hows = cp && cp.online ? howsFor(sw.delivery && form.mode === 'delivery') : [];
+  const hows = cp && cp.online ? howsFor((sw.delivery && form.mode === 'delivery') || !!sw.owes) : [];
   const chosen = hows.length ? (hows.includes(how) ? how : lastHow(hows)) : 'shop';
   const payNow = form.payer !== 'other' && chosen !== 'shop' && (form.mode === 'pickup' || (!sw.delivery && !custPays));
   const total = payNow ? onlineTotal(due, cp) : due;
@@ -572,7 +579,9 @@ export function ShopPage({ slug, step = 'shop' }) {
             ? 'Pick your area.'
             : !marked && form.landmark.trim().length < 3
               ? 'Add a landmark near you so the rider can find you.'
-              : '';
+              : !marked && repeatsAddress(form.landmark, street + ' ' + form.area)
+                ? 'Name a place near you, like a church, school, filling station or bus stop. Not the street or area again.'
+                : '';
       if (why) {
         setEditAddr(true);
         setMsg(why);
