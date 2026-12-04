@@ -469,7 +469,7 @@ export function OrderCard({
             </button>
           </div>
         ))}
-      {courier && (o.status === 'out' || o.status === 'delivered') && <CourierTrack o={o} code={code} run={run} />}
+      {courier && (o.status === 'out' || o.status === 'delivered') && <CourierTrack o={o} />}
       {o.status === 'out' && !pickup && !courier && (
         <div className="slip">
           <span className="label">With {o.rider_name}</span>

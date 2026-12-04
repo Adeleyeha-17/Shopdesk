@@ -122,14 +122,12 @@ select money_tidy();
 select title from notifications where order_id = :o6 and kind = 'courier_late' and user_id = 'd9000000-0000-4000-8000-000000000001';
 select title from notifications where kind = 'courier_late' and user_id = 'd9000000-0000-4000-8000-000000000009';
 select money_tidy();
-\echo R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order); then the courier cannot be changed (expect the error):
+\echo R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order):
 select money_ship_update('SB0006', '{"status":"picked_up"}') \g /dev/null
 select money_ship_update('SB0006', '{"status":"picked_up"}') \g /dev/null
 select money_ship_update('SB0006', '{"status":"in_transit"}') \g /dev/null
 select money_ship_update('SB0006', '{"status":"out_for_delivery"}') \g /dev/null
 select body from notifications where order_id = :o6 and kind = 'courier' order by id;
-set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
-select money_recourier_info(:o6);
 \echo R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
 select pg_temp.paid_order('SDRF-0007') as o7 \gset
 update orders set status = 'out', out_at = now(), rider_name = 'GIG Logistics', delivery_by = 'shopdesk' where id = :o7;
@@ -139,16 +137,74 @@ select status || '|' || (back_at is not null) from orders where id = :o7;
 select count(*) from shipments where order_id = :o7;
 select title || '|' || body from notifications where order_id = :o7 and kind = 'delivery_cancelled';
 select body from notifications where order_id = :o7 and kind = 'delivery_moved';
-\echo R11 changing the courier: the shop gets what is needed, then the order goes back with the new courier at the customer price (expect shipbubble|SB0008|GIG Logistics|gig, then paid|Kwik|3500):
-select pg_temp.paid_order('SDRF-0008') as o8 \gset
-update orders set status = 'out', out_at = now(), rider_name = 'GIG Logistics', delivery_by = 'shopdesk', delivery_quote = '{"courier_id":"gig","name":"GIG Logistics","price":3500}' where id = :o8;
-insert into shipments (order_id, shop_id, sb_order, courier, status, provider) values (:o8, :'sid', 'SB0008', 'GIG Logistics', 'pending', 'shipbubble');
+-- a ShopDesk Delivery order: ₦10,000 + ₦3,500 delivery, all paid online, items packed
+create function pg_temp.paid_sd(p_ref text) returns bigint language plpgsql as $$
+declare t text; o bigint; r jsonb;
+begin
+  -- (older orders moved back an hour, so the limit on orders a minute doesn't stop this one)
+  update public.orders set created_at = created_at - interval '1 hour' where customer_id = 'd9000000-0000-4000-8000-000000000002';
+  perform set_config('request.jwt.claim.sub', 'd9000000-0000-4000-8000-000000000002', false);
+  t := public.place_order('kickscorner', '{"name":"Bola Ade","phone":"08035550000","mode":"delivery","address":"9 Toyin Street, Ikeja","area":"Ikeja"}',
+    jsonb_build_array(jsonb_build_object('product_id', (select id from public.products where name = 'Sneakers'), 'qty', 1)))->>'token';
+  select id into o from public.orders where public_token = t::uuid;
+  update public.orders set delivery_fee = 3500, delivery_by = 'shopdesk', delivery_quote = '{"courier_id":"kwik","service_code":"std","name":"Kwik","price":3500}',
+    confirmed_at = now() where id = o;
+  r := public.money_start_payment(t::uuid, p_ref);
+  update public.online_payments set provider = 'flutterwave', split = true, gateway_id = 'FW' || p_ref where reference = p_ref;
+  perform public.money_paid(p_ref, (((r->>'amount')::int + (r->>'fee')::int + (r->>'service')::int) * 100)::bigint);
+  update public.order_items set packed = true where order_id = o;
+  perform set_config('request.jwt.claim.sub', '', false);
+  return o;
+end $$;
+update settings set delivery_on = true where id = 1;
+\echo R11 ShopDesk never pays for delivery out of pocket. Paid 3500 for delivery: that is the most a courier can cost (expect 3500, 3500):
+select pg_temp.paid_sd('SDRF-0008') as o8 \gset
+select delivery_part from online_payments where reference = 'SDRF-0008';
 set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
-select r->>'provider' || '|' || (r->>'sb_order') || '|' || (r->>'courier') || '|' || (r->>'courier_id') from money_recourier_info(:o8) r;
-select money_unbook(:o8, '{"courier_id":"kwik","name":"Kwik","price":2000,"cost":1500}');
-select status || '|' || (delivery_quote->>'name') || '|' || (delivery_quote->>'price') from orders where id = :o8;
+select money_book_info(:o8)->>'budget';
+\echo R11b booked for 3000, then the courier cancels before pickup: the money comes back off it (expect out|3000, then paid|0, budget 3500):
+select money_save_shipment(:o8, '{"sb_order":"SB0008","courier":"Kwik","cost":3000}');
 set request.jwt.claim.sub = '';
-reset role;
+select status || '|' || courier_spent from orders where id = :o8;
+select money_ship_update('SB0008', '{"status":"cancelled"}') \g /dev/null
+select status || '|' || courier_spent from orders where id = :o8;
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select money_book_info(:o8)->>'budget';
+\echo R11c booked again for 3200 and the courier brings it back: that money stays spent, so only 300 is left for a courier, and the shop is told to use its own rider (expect paid|3200, 300, the shop alert):
+select money_save_shipment(:o8, '{"sb_order":"SB0009","courier":"Kwik","cost":3200}');
+set request.jwt.claim.sub = '';
+select money_ship_update('SB0009', '{"status":"returned"}') \g /dev/null
+select status || '|' || courier_spent from orders where id = :o8;
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select money_book_info(:o8)->>'budget';
+set request.jwt.claim.sub = '';
+select body from notifications where order_id = :o8 and kind = 'delivery_cancelled' order by id desc limit 1;
+\echo R11d all of it spent: ShopDesk Delivery refuses, the shop sends it itself (expect the error):
+update orders set courier_spent = 3500 where id = :o8;
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select money_book_info(:o8);
+set request.jwt.claim.sub = '';
+update orders set courier_spent = 3200 where id = :o8;
+\echo R11e not sent in 5 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
+update orders set paid_at = now() - interval '6 days', back_at = now() - interval '6 days' where id = :o8;
+select money_tidy() \g /dev/null
+select status from orders where id = :o8;
+select sum(amount) || '|' || sum(shop_part) from refunds where order_id = :o8;
+\echo R11f delivered, then a bad item refunded in full: delivery was spent, so the shop owes it all (expect 13500|13500):
+select pg_temp.paid_sd('SDRF-0010') as o10 \gset
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select money_save_shipment(:o10, '{"sb_order":"SB0010","courier":"Kwik","cost":3500}');
+set request.jwt.claim.sub = '';
+select money_ship_update('SB0010', '{"status":"completed"}') \g /dev/null
+select refund_online(:o10, null, 'bad item') \g /dev/null
+select sum(amount) || '|' || sum(shop_part) from refunds where order_id = :o10;
+\echo R11g a refund of only the items, before booking: ShopDesk still has the delivery money, and covers none of the items (expect 10000|10000), then the rest is delivery it still has (expect 3500|0):
+select pg_temp.paid_sd('SDRF-0011') as o11 \gset
+select refund_online(:o11, 10000, 'part') \g /dev/null
+select amount || '|' || shop_part from refunds where order_id = :o11;
+select refund_online(:o11, null, 'rest') \g /dev/null
+select amount || '|' || shop_part from refunds where order_id = :o11 order by id desc limit 1;
+update settings set delivery_on = false where id = 1;
 \echo R12 the money function says how a refund went: the customer hears when it is sent; a failed one alerts you, and you can try it again (expect the customer alert, the admin alert, then due):
 update refunds set status = 'sending' where order_id = :o2;
 select money_refund_sent((select id from refunds where order_id = :o2), true);

@@ -402,27 +402,30 @@ check('a refund that fails (no balance) is left for you to try again, and you ar
 gw.refundFail = false;
 await sql`update shop_debts set cleared_at = now() where shop_id = ${shop.id} and cleared_at is null`;
 
-// a booking that wasn't picked up: cancelled with that courier, and the cheapest other courier booked at the customer's price
+// ShopDesk never pays more for a courier than the customer paid for delivery
 const f3 = await deliveryOrder();
 const [fo3] = await sql`select id from orders where public_token = ${f3}`;
-await sql`update orders set delivery_fee = 3250, delivery_by = 'shopdesk', confirmed_at = now(), status = 'out', out_at = now(), amount_paid = items_total + 3250, paid_at = now(),
-  rider_name = 'GIG Logistics', delivery_quote = '{"courier_id":"gig","service_code":"gig_std","name":"GIG Logistics","price":3250,"cost":3000}' where id = ${fo3.id}`;
+await sql`update orders set delivery_fee = 2000, delivery_by = 'shopdesk', confirmed_at = now(), status = 'paid', amount_paid = items_total + 2000, paid_at = now(),
+  delivery_quote = '{"courier_id":"gig","service_code":"gig_std","name":"GIG Logistics","price":2000,"cost":3000}' where id = ${fo3.id}`;
 await sql`update order_items set packed = true where order_id = ${fo3.id}`;
-await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, status, paid_at, provider, split) values ('SDGIGTEST-3', ${fo3.id}, ${shop.id}, 33250, 3250, 'paid', now(), 'flutterwave', true)`;
-await sql`insert into shipments (order_id, shop_id, sb_order, courier, status, provider, cost, price, created_at) values (${fo3.id}, ${shop.id}, 'SB-555', 'GIG Logistics', 'pending', 'shipbubble', 3000, 3250, now() - interval '30 hours')`;
-r = await post({ action: 'recourier', order: fo3.id }, 'cust');
-check('only the shop can change its courier', /not found/i.test(r.error || ''), r);
-labelId = 'SB-888';
+await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, status, paid_at, provider, split) values ('SDBUDGET-3', ${fo3.id}, ${shop.id}, 32000, 2000, 'paid', now(), 'flutterwave', true)`;
+r = await post({ action: 'options', order: fo3.id }, 'shop');
+check('couriers that cost more than the delivery paid are not offered', r.list?.length === 1 && r.list[0].name === 'Kwik', r);
 mark = calls.length;
-r = await post({ action: 'recourier', order: fo3.id }, 'shop');
-const del = calls.slice(mark).find((c) => c.url.endsWith('/shipping/labels/cancel/SB-555'));
-const [moved] = await sql`select o.status, o.delivery_quote->>'price' as price, sh.provider, sh.sb_order, sh.courier from orders o join shipments sh on sh.order_id = o.id where o.id = ${fo3.id}`;
-check('changing the courier cancels the old booking, books the cheapest other courier, and the customer’s price stays',
-  r.courier === 'Kwik' && !!del && moved?.status === 'out' && moved.provider === 'shipbubble' && moved.sb_order === 'SB-888' && moved.price === '3250',
-  { r, del: del?.url, moved });
-await sql`select money_ship_update('SB-888', '{"status":"picked_up"}')`;
-r = await post({ action: 'recourier', order: fo3.id }, 'shop');
-check('… once it has the parcel it can’t be changed', /already has it/.test(r.error || ''), r);
+r = await post({ action: 'book', order: fo3.id, courier_id: 'gig', service_code: 'gig_std' }, 'shop');
+check('… and can’t be booked: nothing is charged', /costs more/.test(r.error || '') && !calls.slice(mark).some((c) => c.url.endsWith('/shipping/labels')), r);
+labelId = 'SB-303';
+r = await post({ action: 'book', order: fo3.id }, 'shop');
+const [b3] = await sql`select sh.cost, o.courier_spent from shipments sh join orders o on o.id = sh.order_id where sh.order_id = ${fo3.id}`;
+check('a saved courier that now costs too much is swapped for one that fits, and what it cost is counted as spent', r.courier === 'Kwik' && b3?.cost === 1900 && b3.courier_spent === 1900, { r, b3 });
+await sql`update online_payments set delivery_part = 1500 where reference = 'SDBUDGET-3'`;
+await sql`delete from shipments where order_id = ${fo3.id}`;
+await sql`update orders set status = 'paid', courier_spent = 0 where id = ${fo3.id}`;
+mark = calls.length;
+r = await post({ action: 'options', order: fo3.id }, 'shop');
+const r2 = await post({ action: 'book', order: fo3.id }, 'shop');
+check('when every courier costs more, nothing is booked and the shop is told to use its own rider',
+  /costs more/.test(r.error || '') && /own rider/.test(r2.error || '') && !calls.slice(mark).some((c) => c.url.endsWith('/shipping/labels')), { r, r2 });
 
 // a paid, packed order: the shop sees the couriers and prices first (nothing booked), then books the one it picks
 const f8 = await deliveryOrder();

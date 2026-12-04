@@ -188,10 +188,9 @@ export function CourierBook({ o, code, run, say, allPacked }) {
   );
 }
 
-export function CourierTrack({ o, code, run }) {
+export function CourierTrack({ o }) {
   const [sh, setSh, refresh] = useShipment({ order: o.id });
   const [booked, setBooked] = useState(null); // when it was booked
-  const [busy, setBusy] = useState(false);
   // the courier's news, now and every minute while it's on its way
   useEffect(() => {
     if (o.status !== 'out') return undefined;
@@ -215,19 +214,9 @@ export function CourierTrack({ o, code, run }) {
       on = false;
     };
   }, [o.id, o.status, setSh]);
-  // not picked up a day after booking: cancel it with that courier and book the cheapest other one
+  // not picked up a day after booking. Shipbubble can't cancel a booking once its day has come, so ShopDesk chases it.
   const waiting = sh && ['pending', 'confirmed', 'rider_assigned'].includes(sh.status);
   const stuck = o.status === 'out' && waiting && booked && Date.now() - new Date(booked).getTime() > STUCK;
-  async function change() {
-    if (!run) return;
-    setBusy(true);
-    await run(
-      () => money('recourier', { order: o.id }),
-      null,
-      (r) => `${code || 'The order'} is booked with ${(r && r.courier) || 'another courier'}.`,
-    );
-    setBusy(false);
-  }
   return (
     <>
       <ShipmentView sh={sh} />
@@ -235,14 +224,9 @@ export function CourierTrack({ o, code, run }) {
         <div className="slip">
           <span className="label">Not picked up yet</span>
           <span className="sub">
-            {sh.courier} was booked over a day ago and hasn't collected it. Change to another courier: the customer's price
-            stays the same.
+            {sh.courier} was booked over a day ago and hasn't collected it. ShopDesk is chasing them. Keep it packed and
+            ready.
           </span>
-          <div className="btns">
-            <button className={'btn small' + (busy ? ' busy' : '')} onClick={change} disabled={busy}>
-              {busy ? 'Changing…' : 'Change courier'}
-            </button>
-          </div>
         </div>
       )}
     </>

@@ -61,7 +61,7 @@ const FOR_SHOPS = [
   ],
   [
     'A customer reported a problem. What now?',
-    'Answer within 48 hours: refund, send it again, or explain in the order chat. If you and the customer cannot sort it out, ShopDesk reads the chat and photos and decides. On an order paid online, a refund goes back to the customer by itself and comes off your next online sales. On an order paid to your account, if ShopDesk decides on a refund, pay it within 48 hours and add the transfer receipt, or your shop stops taking orders until you do.',
+    'Answer within 48 hours: refund, send it again, or explain in the order chat. If you and the customer cannot sort it out, ShopDesk reads the chat and photos and decides. On an order paid online, a refund goes back to the customer by itself and comes off your next online sales, with any delivery already paid to a courier for it. On an order paid to your account, if ShopDesk decides on a refund, pay it within 48 hours and add the transfer receipt, or your shop stops taking orders until you do.',
   ],
   [
     "What if I can't send a paid order?",

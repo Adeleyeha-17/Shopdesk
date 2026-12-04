@@ -55,20 +55,39 @@ R8 a courier booked a day ago and not picked up: the shop and you are told once 
 GIG Logistics hasn't picked up KC-93
 Courier late · KC-93
 0
-R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order); then the courier cannot be changed (expect the error):
+R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order):
 KC-93: picked up from the shop. It's on its way to you.
 KC-93: out for delivery. Keep your phone close: the rider will call.
-psql:refunds.sql:132: ERROR:  The courier already has it, so it can't be changed now.
-CONTEXT:  PL/pgSQL function money_recourier_info(bigint) line N at RAISE
 R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
 paid|true
 0
-Courier sent it back|GIG Logistics couldn't deliver KC-94. Book again or use your own rider within 5 days, or the customer is refunded.
+Courier sent it back|GIG Logistics couldn't deliver KC-94. The delivery money went on that trip, so send it again with your own rider within 5 days, or the customer is refunded.
 KC-94: the courier couldn't deliver it. The shop is sending it again.
-R11 changing the courier: the shop gets what is needed, then the order goes back with the new courier at the customer price (expect shipbubble|SB0008|GIG Logistics|gig, then paid|Kwik|3500):
-shipbubble|SB0008|GIG Logistics|gig
+R11 ShopDesk never pays for delivery out of pocket. Paid 3500 for delivery: that is the most a courier can cost (expect 3500, 3500):
+3500
+3500
+R11b booked for 3000, then the courier cancels before pickup: the money comes back off it (expect out|3000, then paid|0, budget 3500):
 
-paid|Kwik|3500
+out|3000
+paid|0
+3500
+R11c booked again for 3200 and the courier brings it back: that money stays spent, so only 300 is left for a courier, and the shop is told to use its own rider (expect paid|3200, 300, the shop alert):
+
+paid|3200
+300
+Kwik couldn't deliver KC-95. The delivery money went on that trip, so send it again with your own rider within 5 days, or the customer is refunded.
+R11d all of it spent: ShopDesk Delivery refuses, the shop sends it itself (expect the error):
+psql:refunds.sql:185: ERROR:  The delivery money for this order went on the courier that brought it back. Send it with your own rider.
+CONTEXT:  PL/pgSQL function money_book_info(bigint) line N at RAISE
+R11e not sent in 5 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
+cancelled
+10300|10000
+R11f delivered, then a bad item refunded in full: delivery was spent, so the shop owes it all (expect 13500|13500):
+
+13500|13500
+R11g a refund of only the items, before booking: ShopDesk still has the delivery money, and covers none of the items (expect 10000|10000), then the rest is delivery it still has (expect 3500|0):
+10000|10000
+3500|0
 R12 the money function says how a refund went: the customer hears when it is sent; a failed one alerts you, and you can try it again (expect the customer alert, the admin alert, then due):
 
 Refund on its way|₦5,000 for KC-89 is going back to your card or account. Banks take 1 to 7 working days to show it.

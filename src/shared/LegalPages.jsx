@@ -84,6 +84,7 @@ export function TermsPage() {
             <li>
               If you paid online, a refund goes back to your card or account. The card fee and ShopDesk's fee are not
               refunded. A delivery order paid online that the shop doesn't send within 5 days is cancelled and
+              refunded. If a courier already tried to deliver it and brought it back, that delivery fee isn't
               refunded.
             </li>
           </ul>
@@ -99,7 +100,8 @@ export function TermsPage() {
             <li>Keep your bank details correct, and only ask customers to pay into the account on their order.</li>
             <li>
               Don't take payment for what you can't send: a paid order can't be cancelled. A refund on an order paid
-              online goes back to the customer by itself and comes off your next online sales; a refund on an order
+              online goes back to the customer by itself and comes off your next online sales (with any delivery
+              already paid to a courier for it); a refund on an order
               paid to your account, including one ShopDesk decides, is yours to send within 48 hours.
             </li>
             <li>Use customers' details only for their orders.</li>

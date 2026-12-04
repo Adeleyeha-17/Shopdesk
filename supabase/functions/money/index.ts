@@ -318,17 +318,22 @@ async function createLabel(api, q) {
 
 // Books the courier. If the saved prices have expired or that courier is no longer free, it gets fresh prices and books the
 // same courier again.
-export async function bookCourier(sql, api, quote, info) {
+export async function bookCourier(sql, api, quote, info, budget) {
+  // never a courier that costs more than the delivery money the order has left
+  const fits = (q) => !!q && Number(q.cost) > 0 && Number(q.cost) <= budget;
   let label;
   try {
+    if (!fits(quote)) throw new Error('saved price is over the budget');
     label = await createLabel(api, quote);
   } catch (e) {
     if (e instanceof Say) throw e;
     if (/balance|insufficient|fund/i.test(e.message)) return walletLow(sql, 'Shipbubble', e.message);
     console.error('label (saved prices): ' + e.message);
-    const fresh = await fetchQuotes(sql, api, info);
-    // the same courier again, or else the cheapest one (the customer's price stays)
-    const again = fresh.find((q) => q.courier_id === quote.courier_id && q.service_code === quote.service_code) || fresh[0];
+    const fresh = (await fetchQuotes(sql, api, info)).filter(fits);
+    // the same courier again, or else the cheapest one that fits (the customer's price stays)
+    const again = fresh.find((q) => q.courier_id === quote.courier_id && q.service_code === quote.service_code)
+      || fresh.sort((a, b) => a.cost - b.cost)[0];
+    if (!again) throw say(TOO_DEAR);
     try {
       label = await createLabel(api, again);
       quote = again;
@@ -349,6 +354,8 @@ export async function bookCourier(sql, api, quote, info) {
     eta: quote.eta || null,
   };
 }
+
+const TOO_DEAR = 'Every courier costs more than the delivery paid on this order right now. Try again later, or use your own rider.';
 
 async function walletLow(sql, who, why) {
   console.error('courier wallet (' + who + '): ' + why);
@@ -709,11 +716,6 @@ export async function sendRefunds(sql, api, limit = 10) {
   return { claimed: rows.length, sent };
 }
 
-// Asks Shipbubble to cancel a booking that hasn't been picked up (cancels the label).
-async function cancelCourier(api, no) {
-  return api.ship('/shipping/labels/cancel/' + encodeURIComponent(no), {}, 'POST');
-}
-
 // The same names, spelt the same, none missing or extra, in any order (same rule as same_names in the database).
 const nameKey = (t) => String(t || '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(/\s+/).filter(Boolean).sort().join(' ');
 export const sameNames = (a, b) => !!nameKey(a) && nameKey(a) === nameKey(b);
@@ -804,23 +806,25 @@ const ACTIONS = {
   async options({ sql, api, uid, body }) {
     if (!uid) throw say('Sign in again.');
     const id = Number(body.order);
-    const { info } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
-    const list = await fetchQuotes(sql, api, info);
+    const { info, budget } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    const list = (await fetchQuotes(sql, api, info)).filter((q) => q.cost <= budget);
+    if (!list.length) throw say(TOO_DEAR);
     return { list: list.map(({ token, cost, ...q }) => q) };
   },
 
   // Books the courier for a paid, packed order: the one the shop picked from options, or else the one on the order.
-  // The customer's delivery price stays what they paid.
+  // The customer's delivery price stays what they paid, and a courier that costs more than that is never booked.
   async book({ sql, api, uid, body }) {
     if (!uid) throw say('Sign in again.');
     const id = Number(body.order);
-    let { quote, info } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    let { quote, info, budget } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
     if (body.courier_id && body.service_code) {
       const fresh = await fetchQuotes(sql, api, info);
       quote = fresh.find((q) => q.courier_id === String(body.courier_id) && q.service_code === String(body.service_code));
       if (!quote) throw say('That courier can’t take it now. See the couriers again and pick another.');
+      if (quote.cost > budget) throw say('That courier costs more than the delivery paid on this order. Pick another.');
     }
-    const s = await bookCourier(sql, api, quote, info);
+    const s = await bookCourier(sql, api, quote, info, Number(budget) || 0);
     await asUser(sql, uid, (tx) => tx`select public.money_save_shipment(${id}, ${sql.json(s)})`);
     return { courier: s.courier, tracking_url: s.tracking_url, status: s.status };
   },
@@ -889,29 +893,6 @@ const ACTIONS = {
   // Sends the refunds that are waiting (the database asks every 10 minutes; the app asks right after a refund is made).
   async refunds({ sql, api }) {
     return sendRefunds(sql, api);
-  },
-
-  // The courier hasn't picked up: cancel it with them and book the cheapest other courier. The customer's price stays.
-  async recourier({ sql, api, uid, body }) {
-    if (!uid) throw say('Sign in again.');
-    const id = Number(body.order);
-    const r = await asUser(sql, uid, (tx) => one(tx`select public.money_recourier_info(${id}) as r`));
-    const list = await fetchQuotes(sql, api, r.info);
-    const other = list.filter((q) => q.courier_id !== r.courier_id && q.name !== r.courier).sort((a, b) => a.cost - b.cost)[0];
-    if (!other) throw say('No other courier can take it right now. Try again later, or use your own rider.');
-    try {
-      await cancelCourier(api, r.sb_order);
-    } catch (e) {
-      if (e instanceof Say) throw e;
-      console.error('courier cancel ' + r.sb_order + ': ' + e.message);
-      await sql`select public.notify_admins('courier_late', 'Couldn’t cancel a courier', ${r.courier + ' · ' + r.sb_order + ': ' + String(e.message).slice(0, 120)}, '/admin#money')`.catch(() => {});
-      throw say(r.courier + ' wouldn’t cancel it. ShopDesk has been told and will sort it out.');
-    }
-    await asUser(sql, uid, (tx) => tx`select public.money_unbook(${id}, ${sql.json(other)})`);
-    const info = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
-    const s = await bookCourier(sql, api, info.quote, info.info);
-    await asUser(sql, uid, (tx) => tx`select public.money_save_shipment(${id}, ${sql.json(s)})`);
-    return { courier: s.courier, status: s.status };
   },
 
   // Admin: the name each shop's bank has on its account, beside the name the shop gave and the name on its ID.
