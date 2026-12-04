@@ -1,8 +1,8 @@
 -- 042: refunds go back by themselves, and couriers are watched.
 --   Refunds: on an order paid online, the money goes back to the customer's card or account through the gateway that
---   took it, with nobody sending anything by hand: when the shop answers a problem with Refund, when ShopDesk decides
---   the customer was right, when the shop cancels a paid order, and when a paid delivery order isn't sent within 5 days
---   (the shop is warned at 3). ShopDesk sends it; the part that had already reached the shop comes off the shop's next
+--   took it, with nobody sending anything by hand: when the shop answers a problem (a bad, wrong or missing item) with
+--   Refund, when ShopDesk decides the customer was right, and when a paid delivery order isn't sent within 5 days (the
+--   shop is warned at 3). A shop can't cancel an order once it's paid. ShopDesk sends it; the part that had already reached the shop comes off the shop's next
 --   online sales, and until it is cleared the shop's customers can only pay online (Direct to shop is hidden). The card
 --   fee and ShopDesk's fee are not refunded. Orders paid straight to the shop's account are refunded by the shop as before.
 --   Couriers: the customer hears each step (rider assigned, picked up, out for delivery), a pickup that hasn't happened a
@@ -130,29 +130,6 @@ language sql immutable set search_path = public as $$
     when 'cant_deliver' then 'can''t deliver there' when 'customer_asked' then 'you asked to cancel'
     when 'not_sent' then 'the shop didn''t send it in time' else 'cancelled by the shop' end;
 $$;
-
--- The shop cancels an order: an unpaid one, or one paid online that hasn't gone out (the money goes back by itself).
-create or replace function public.cancel_order(p_order bigint, p_reason text default 'other', p_note text default '') returns void
-language plpgsql security definer set search_path = public as $$
-declare v public.orders := public.owned_order(p_order);
-begin
-  if coalesce(p_reason, '') not in ('out_of_stock', 'cant_deliver', 'customer_asked', 'other') then raise exception 'Choose why you''re cancelling.'; end if;
-  if v.status = 'paid' and public.order_refund_room(v.id) > 0 then
-    if exists (select 1 from public.payments where order_id = v.id and method <> 'online') then
-      raise exception 'Part of this order was paid to your account. Send that back from your bank app, then cancel.'; end if;
-    perform public.restock(array[v.id]);
-    update public.orders set status = 'cancelled', done_at = now(), cancel_reason = p_reason, cancel_note = left(trim(coalesce(p_note, '')), 200) where id = v.id;
-    perform public.refund_online(v.id, null, 'cancelled by the shop');
-    return;
-  end if;
-  if v.status <> 'awaiting' or v.amount_paid > 0 then
-    raise exception 'Only unpaid orders, or orders paid online that haven''t gone out, can be cancelled.'; end if;
-  -- the customer says the money is sent: check your bank app first; you can cancel a day after they said it
-  if v.customer_says_paid and v.customer_says_paid_at > now() - interval '1 day' then
-    raise exception 'The customer says they''ve paid. Check your bank app first.'; end if;
-  perform public.restock(array[v.id]);
-  update public.orders set status = 'cancelled', done_at = now(), cancel_reason = p_reason, cancel_note = left(trim(coalesce(p_note, '')), 200) where id = v.id;
-end $$;
 
 -- The shop answers a problem. A refund on an order paid online goes back to the customer by itself.
 create or replace function public.answer_problem(p_order bigint, p_reply text, p_note text, p_refund int default null, p_photos text[] default '{}') returns void
@@ -496,7 +473,7 @@ revoke all on function public.refund_room(public.online_payments), public.order_
   public.money_refund_sent(bigint, boolean, text), public.money_recourier_info(bigint), public.money_unbook(bigint, jsonb), public.money_tidy(),
   public.money_switches(text), public.my_shop_debt(), public.admin_refunds(), public.admin_retry_refund(bigint), public.cancel_text(text) from public, anon, authenticated;
 grant execute on function public.money_switches(text) to anon, authenticated;
-grant execute on function public.my_shop_debt(), public.admin_refunds(), public.admin_retry_refund(bigint), public.cancel_order(bigint, text, text),
+grant execute on function public.my_shop_debt(), public.admin_refunds(), public.admin_retry_refund(bigint),
   public.answer_problem(bigint, text, text, int, text[]), public.admin_decide_problem(bigint, text, text, int) to authenticated;
 
 -- Every 10 minutes: late orders and couriers, then refunds are sent and alerts go out. Needs pg_cron and pg_net.

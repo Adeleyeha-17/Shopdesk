@@ -3,6 +3,7 @@
 \pset tuples_only on
 \pset format unaligned
 -- Refunds that go back by themselves (orders paid online), what the shop owes back, late orders and couriers.
+-- A shop can't cancel a paid order: refunds come from problems (a bad, wrong or missing item) or from not sending it.
 reset role;
 insert into auth.users values ('d9000000-0000-4000-8000-000000000001', 'refundshop@example.com'), ('d9000000-0000-4000-8000-000000000002', 'bola@example.com'),
   ('d9000000-0000-4000-8000-000000000009', 'refundboss@example.com') on conflict do nothing;
@@ -34,17 +35,21 @@ begin
 end $$;
 
 select pg_temp.paid_order('SDRF-0001') as o1 \gset
-\echo R1 the shop cancels a paid online order that has not gone out: it is cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|out_of_stock, 20, 11000|11000|due, 11000, the message to the shop):
+\echo R1 a shop cannot cancel an order once it is paid (expect the error, and the order still paid):
 set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
 select cancel_order(:o1, 'out_of_stock', '');
 reset role;
+select status from orders where id = :o1;
+\echo R1b not sent within 5 days: cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|not_sent, 20, 11000|11000|due, 11000, the message to the shop):
+update orders set paid_at = now() - interval '6 days' where id = :o1;
+select money_tidy() \g /dev/null
 select status || '|' || cancel_reason from orders where id = :o1;
 select stock from products where id = :'pid';
 select amount || '|' || shop_part || '|' || status from refunds where order_id = :o1;
 select shop_debt_left(:'sid');
 select body from shop_messages where shop_id = :'sid' order by id desc limit 1;
-\echo R1b the customer hears it was cancelled (expect the alert):
-select body from notifications where order_id = :o1 and kind = 'cancelled';
+\echo R1c the customer hears it was cancelled (expect the alert):
+select body from notifications where order_id = :o1 and kind = 'cancelled' and user_id = 'd9000000-0000-4000-8000-000000000002';
 \echo R2 while the shop owes, its customers pay online only: on the shop page and on a new order (expect true, then true); the shop sees what it owes (expect 11000):
 set role anon; select money_switches('kickscorner')->>'owes';
 reset role; set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000002';
@@ -90,7 +95,7 @@ reset role;
 select owed_cleared_by || '|' || refund_auto || '|' || shop_owes(:'sid') from problems where order_id = :o3;
 select shop_debt_left(:'sid');
 select body from notifications where order_id = :o3 and kind = 'decided' order by user_id;
-\echo R6 an order paid to the shop account cannot be cancelled once paid (expect the error):
+\echo R6 an order paid to the shop account cannot be cancelled once paid either (expect the error):
 set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000002';
 select place_order('kickscorner', '{"name":"Bola Ade","phone":"08035550000","mode":"pickup"}', jsonb_build_array(jsonb_build_object('product_id', :'pid', 'qty', 1)))->>'token' as t4 \gset
 reset role; select id as o4 from orders where public_token = :'t4' \gset

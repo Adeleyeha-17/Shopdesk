@@ -34,7 +34,7 @@ import {
 import { copyText, telLink, errText, orderCode, ngMobile } from '../lib/helpers.js';
 import { payMessage, payOnlineMessage } from './orderText.js';
 import { hasPin, mapLink } from '../lib/products.js';
-import { useMoneySwitches, money } from '../lib/moneyApi.js';
+import { useMoneySwitches } from '../lib/moneyApi.js';
 import { CourierPrices, CourierBook, CourierTrack } from './Courier.jsx';
 import { RiderLive } from './RiderLive.jsx';
 import { ReceiptSheet, receiptFromShopOrder } from '../shared/Receipt.jsx';
@@ -414,16 +414,12 @@ export function OrderCard({
           </div>
         </>
       )}
-      {((o.status === 'awaiting' && o.amount_paid === 0 && !saysPaidToday(o)) || (o.status === 'paid' && online)) &&
+      {o.status === 'awaiting' &&
+        o.amount_paid === 0 &&
+        !saysPaidToday(o) &&
         (sure ? (
           <div className="slip">
             <span className="label">Why cancel {code}? The customer sees this.</span>
-            {o.status === 'paid' && (
-              <span className="sub">
-                The customer paid online, so ShopDesk sends their money back to them by itself. It comes off your next online
-                sales.
-              </span>
-            )}
             <div className="filters" role="radiogroup" aria-label="Why cancel">
               {CANCEL_REASONS.map(([k, label]) => (
                 <button
@@ -451,19 +447,15 @@ export function OrderCard({
               <button
                 className="btn small"
                 disabled={!sure.reason || (sure.reason === 'other' && sure.note.trim().length < 3)}
-                onClick={async () => {
-                  const paid = o.status === 'paid';
-                  const ok = await run(
+                onClick={() =>
+                  run(
                     'cancel_order',
                     { p_order: o.id, p_reason: sure.reason, p_note: sure.note },
-                    paid
-                      ? `${code} cancelled. The customer's money is going back to them.`
-                      : `${code} cancelled. Items are back in stock.`,
-                  );
-                  if (ok && paid) money('refunds').catch(() => {});
-                }}
+                    `${code} cancelled. Items are back in stock.`,
+                  )
+                }
               >
-                {o.status === 'paid' ? `Cancel and refund ${code}` : `Cancel ${code}`}
+                Cancel {code}
               </button>
               <button className="btn small ghost" onClick={() => setSure(null)}>
                 Keep it
