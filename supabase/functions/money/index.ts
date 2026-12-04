@@ -792,10 +792,26 @@ const ACTIONS = {
     return { name: q.name, price: q.price, eta: q.eta, eta_text: q.eta_text };
   },
 
+  // The couriers that can collect a paid, packed order now, with their prices and times (nothing is booked or charged).
+  async options({ sql, api, uid, body }) {
+    if (!uid) throw say('Sign in again.');
+    const id = Number(body.order);
+    const { info } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    const list = await fetchQuotes(sql, api, info);
+    return { list: list.map(({ token, cost, ...q }) => q) };
+  },
+
+  // Books the courier for a paid, packed order: the one the shop picked from options, or else the one on the order.
+  // The customer's delivery price stays what they paid.
   async book({ sql, api, uid, body }) {
     if (!uid) throw say('Sign in again.');
     const id = Number(body.order);
-    const { quote, info } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    let { quote, info } = await asUser(sql, uid, (tx) => one(tx`select public.money_book_info(${id}) as r`));
+    if (body.courier_id && body.service_code) {
+      const fresh = await fetchQuotes(sql, api, info);
+      quote = fresh.find((q) => q.courier_id === String(body.courier_id) && q.service_code === String(body.service_code));
+      if (!quote) throw say('That courier can’t take it now. See the couriers again and pick another.');
+    }
     const s = await bookCourier(sql, api, quote, info);
     await asUser(sql, uid, (tx) => tx`select public.money_save_shipment(${id}, ${sql.json(s)})`);
     return { courier: s.courier, tracking_url: s.tracking_url, status: s.status };

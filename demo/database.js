@@ -2107,13 +2107,28 @@ const RPC = {
     });
     return { name: q.name, price: q.price, eta: q.eta, eta_text: q.eta_text };
   },
-  hand_to_courier: ({ p_order }) => {
+  courier_options: ({ p_order }) => {
+    const o = ownedOrder(p_order);
+    if (o.delivery_by !== 'shopdesk' || !o.delivery_quote) fail("This order isn't set up for ShopDesk Delivery.");
+    if (o.status !== 'paid') fail('Only paid orders can be booked.');
+    if (unpacked(o)) fail('Tick every item as packed first.');
+    const base = 1400 + (o.id % 7) * 250;
+    return {
+      list: COURIERS.map((c, i) => ({
+        courier_id: c.id, service_code: c.id + '_std', name: c.name, image: null,
+        price: Math.ceil((base + c.extra + 200) / 50) * 50, eta: null, eta_text: c.eta,
+        ...(i === 0 ? { cheapest: true } : {}), ...(c.fast ? { fastest: true } : {}),
+      })),
+    };
+  },
+  hand_to_courier: ({ p_order, p_courier }) => {
     const o = ownedOrder(p_order);
     if (o.delivery_by !== 'shopdesk' || !o.delivery_quote) fail("This order isn't set up for ShopDesk Delivery.");
     if (o.status !== 'paid') fail('Only paid orders can be booked.');
     if (unpacked(o)) fail('Tick every item as packed first.');
     if (shipmentOf(o)) fail('This order is already booked.');
-    const q = o.delivery_quote;
+    const picked = p_courier && COURIERS.find((c) => c.id === p_courier);
+    const q = picked ? { ...o.delivery_quote, name: picked.name } : o.delivery_quote;
     S.shipments = S.shipments || [];
     S.shipments.push({
       order_id: o.id,
@@ -3191,7 +3206,8 @@ const channel = (name) => {
 const MONEY = {
   quote: (b) => ['save_courier_quotes', { p_order: b.order }],
   pick: (b) => ['set_courier', { p_order: b.order, p_courier: b.courier_id, p_service: b.service_code }],
-  book: (b) => ['hand_to_courier', { p_order: b.order }],
+  options: (b) => ['courier_options', { p_order: b.order }],
+  book: (b) => ['hand_to_courier', { p_order: b.order, p_courier: b.courier_id }],
   track: (b) => ['set_courier_progress', { p_order: b.order, p_token: b.token }],
   pay: (b) => ['customer_pay_online', { p_token: b.token, p_via: b.via, p_how: b.how }],
   paylink: (b) => ['pay_link_online', { p_pay: b.pay, p_via: b.via, p_how: b.how }],

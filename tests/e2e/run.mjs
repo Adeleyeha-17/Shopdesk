@@ -170,7 +170,9 @@ await step('the shop packs it and books the courier (no own rider)', async () =>
   const ticks = c.locator('label:has-text("Packed")');
   for (let i = 0; i < (await ticks.count()); i++) await ticks.nth(i).click();
   expect((await c.innerText()).includes('Delivery is already paid'), 'the booking slip does not say delivery is paid');
-  await c.locator('button:has-text("Book pickup")').click();
+  await c.locator('button:has-text("See couriers")').click();
+  await c.locator('.courier-choice:has-text("Dellyman")').click();
+  await c.locator('button:has-text("Book Dellyman")').click();
   await see('Dellyman is coming to pick up');
   await c.locator('.ship-status:has-text("Dellyman is coming to pick it up")').waitFor();
 });

@@ -421,6 +421,23 @@ await sql`select money_ship_update('SB-888', '{"status":"picked_up"}')`;
 r = await post({ action: 'recourier', order: fo3.id }, 'shop');
 check('… once it has the parcel it can’t be changed', /already has it/.test(r.error || ''), r);
 
+// a paid, packed order: the shop sees the couriers and prices first (nothing booked), then books the one it picks
+const f8 = await deliveryOrder();
+const [fo8] = await sql`select id from orders where public_token = ${f8}`;
+await sql`update orders set delivery_fee = 3500, delivery_by = 'shopdesk', confirmed_at = now(), status = 'paid', amount_paid = items_total + 3500, paid_at = now(),
+  delivery_quote = '{"courier_id":null,"name":"ShopDesk Delivery","price":3500}' where id = ${fo8.id}`;
+await sql`update order_items set packed = true where order_id = ${fo8.id}`;
+await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, status, paid_at, provider, split) values ('SDOPTS-8', ${fo8.id}, ${shop.id}, 33500, 3500, 'paid', now(), 'flutterwave', true)`;
+mark = calls.length;
+r = await post({ action: 'options', order: fo8.id }, 'shop');
+check('a paid order shows the couriers with prices and times, and nothing is booked', r.list?.length === 2 && r.list[0].name === 'Kwik' && r.list[0].price > 0
+  && !('token' in r.list[0]) && !('cost' in r.list[0]) && !calls.slice(mark).some((c) => c.url.endsWith('/shipping/labels')), r);
+labelId = 'SB-808';
+r = await post({ action: 'book', order: fo8.id, courier_id: 'gig', service_code: 'gig_std' }, 'shop');
+const lb = calls.filter((c) => c.url.endsWith('/shipping/labels')).pop()?.body;
+const [b8] = await sql`select sh.sb_order, sh.price from shipments sh where sh.order_id = ${fo8.id}`;
+check('… then books the courier the shop picked, at the price the customer paid', lb?.courier_id === 'gig' && lb.service_code === 'gig_std' && b8?.sb_order === 'SB-808' && b8.price === 3500, { lb, b8 });
+
 // your check of every shop's bank account name
 await sql`delete from shops where slug = 'adashop'`;
 await sql`insert into auth.users values ('c7700000-0000-4000-8000-000000000005', 'ada-wears@example.com') on conflict do nothing`;

@@ -503,7 +503,7 @@ export function OrderCard({
         </div>
       )}
       {o.packing_photo && <PhotoStrip paths={[o.packing_photo]} label="Packing photo" />}
-      {courier && o.status === 'paid' && <CourierBook o={o} code={code} run={run} allPacked={allPacked} />}
+      {courier && o.status === 'paid' && <CourierBook o={o} code={code} run={run} say={say} allPacked={allPacked} />}
       {(o.status === 'paid' || o.status === 'out') && !rider && !courier && (
         <div className="btns">
           {o.status === 'paid' && (

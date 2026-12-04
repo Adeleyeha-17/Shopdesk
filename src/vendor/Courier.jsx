@@ -109,23 +109,81 @@ export function CourierPrices({ o, shop, code, run, say, goShop }) {
   );
 }
 
-export function CourierBook({ o, code, run, allPacked }) {
+// A paid, packed order: see the couriers that can collect it now (price and time), pick one, book it. Nothing is charged
+// until Book. The customer's delivery price stays what they paid.
+export function CourierBook({ o, code, run, say, allPacked }) {
+  const [list, setList] = useState(null);
+  const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState(false);
-  const name = (o.delivery_quote && o.delivery_quote.name) || 'the courier';
+  async function see() {
+    setBusy(true);
+    try {
+      const r = await money('options', { order: o.id });
+      setList(r.list);
+      setPick(r.list[0] || null);
+    } catch (e) {
+      if (say) say(e.message);
+    }
+    setBusy(false);
+  }
   async function book() {
     setBusy(true);
-    await run(() => money('book', { order: o.id }), null, `${name} is coming to pick up ${code}.`);
+    await run(
+      () => money('book', { order: o.id, courier_id: pick.courier_id, service_code: pick.service_code }),
+      null,
+      `${pick.name} is coming to pick up ${code}.`,
+    );
     setBusy(false);
   }
   return (
     <div className="slip">
       <span className="label">Delivery is already paid</span>
-      {allPacked && <span className="sub">{name} will pick it up from you.</span>}
-      <div className="btns">
-        <button className={'btn small' + (busy ? ' busy' : '')} onClick={book} disabled={!allPacked || busy}>
-          {busy ? 'Booking…' : 'Book pickup'}
-        </button>
-      </div>
+      {!list ? (
+        <>
+          <span className="sub">
+            {allPacked ? 'See which couriers can collect it now, then book one.' : 'Tick every item as packed first.'}
+          </span>
+          <div className="btns">
+            <button className={'btn small' + (busy ? ' busy' : '')} onClick={see} disabled={!allPacked || busy}>
+              {busy ? 'Getting couriers…' : 'See couriers'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="choices" role="radiogroup" aria-label={'Couriers for order ' + o.id}>
+            {list.map((q) => {
+              const on = !!pick && pick.courier_id === q.courier_id && pick.service_code === q.service_code;
+              return (
+                <button
+                  key={q.courier_id + q.service_code}
+                  className="choice courier-choice"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setPick(q)}
+                >
+                  <strong>
+                    {q.name}
+                    {q.cheapest && <em className="tag">Cheapest</em>}
+                    {q.fastest && !q.cheapest && <em className="tag">Fastest</em>}
+                  </strong>
+                  <span>{q.eta_text || 'Delivery time on booking'}</span>
+                  <b className="num">{naira(q.price)}</b>
+                  <i aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <div className="btns">
+            <button className={'btn small' + (busy ? ' busy' : '')} onClick={book} disabled={!pick || busy}>
+              {busy ? 'Booking…' : pick ? `Book ${pick.name}` : 'Pick a courier'}
+            </button>
+            <button className="linkbtn" onClick={see} disabled={busy}>
+              New prices
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
