@@ -38,6 +38,7 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname.endsWith('/fetch_rates')) return reply({ request_token: 'RT' + calls.length, couriers: [
       { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_std', rate_card_amount: 3120, total: 3000, delivery_eta: 'Within 2 days', delivery_eta_time: '2030-01-03T12:00:00Z' },
       { courier_id: 'kwik', courier_name: 'Kwik', service_code: 'kwik_bike', rate_card_amount: 2010, total: 1900, delivery_eta: 'Same day', delivery_eta_time: 'soon' },
+      { courier_id: 'fez', courier_name: 'Fez delivery', service_code: 'fez_std', rate_card_amount: 1000, total: 900, delivery_eta: 'Within 2 - 3 working days' },
       { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_terminal', rate_card_amount: 1500, total: 1400, delivery_eta: 'Collect at GIG centre in 2 days' },
       { courier_id: 'abc', courier_name: 'ABC Cargo', service_code: 'abc_dropoff', service_type: 'dropoff', rate_card_amount: 1200, total: 1100, delivery_eta: '3 days' },
     ], fastest_courier: { courier_id: 'kwik', service_code: 'kwik_bike' } });
@@ -430,7 +431,7 @@ await sql`update order_items set packed = true where order_id = ${fo8.id}`;
 await sql`insert into online_payments (reference, order_id, shop_id, amount, delivery_part, status, paid_at, provider, split) values ('SDOPTS-8', ${fo8.id}, ${shop.id}, 33500, 3500, 'paid', now(), 'flutterwave', true)`;
 mark = calls.length;
 r = await post({ action: 'options', order: fo8.id }, 'shop');
-check('a paid order shows the couriers with prices and times, and nothing is booked', r.list?.length === 2 && r.list[0].name === 'Kwik' && r.list[0].price > 0
+check('a paid order shows the couriers with prices and times (never Fez), and nothing is booked', r.list?.length === 2 && !r.list.some((q) => /fez/i.test(q.name)) && r.list[0].name === 'Kwik' && r.list[0].price > 0
   && !('token' in r.list[0]) && !('cost' in r.list[0]) && !calls.slice(mark).some((c) => c.url.endsWith('/shipping/labels')), r);
 labelId = 'SB-808';
 r = await post({ action: 'book', order: fo8.id, courier_id: 'gig', service_code: 'gig_std' }, 'shop');
