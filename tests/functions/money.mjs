@@ -36,11 +36,13 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname.endsWith('/labels/categories')) return reply([{ category_id: 98246239, category: 'Fashion wears' }, { category_id: 90097994, category: 'Accessories' }]);
     if (u.pathname.endsWith('/fetch_rates') && sbNoRates) return reply({ request_token: 'RT' + calls.length, couriers: [] });
     if (u.pathname.endsWith('/fetch_rates')) return reply({ request_token: 'RT' + calls.length, couriers: [
-      { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_std', rate_card_amount: 3120, total: 3000, delivery_eta: 'Within 2 days', delivery_eta_time: '2030-01-03T12:00:00Z' },
-      { courier_id: 'kwik', courier_name: 'Kwik', service_code: 'kwik_bike', rate_card_amount: 2010, total: 1900, delivery_eta: 'Same day', delivery_eta_time: 'soon' },
-      { courier_id: 'fez', courier_name: 'Fez delivery', service_code: 'fez_std', rate_card_amount: 1000, total: 900, delivery_eta: 'Within 2 - 3 working days' },
-      { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_terminal', rate_card_amount: 1500, total: 1400, delivery_eta: 'Collect at GIG centre in 2 days' },
+      { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_std', service_type: 'pickup', rate_card_amount: 3120, total: 3000, delivery_eta: 'Within 2 days', delivery_eta_time: '2030-01-03T12:00:00Z' },
+      { courier_id: 'kwik', courier_name: 'Kwik', service_code: 'kwik_bike', service_type: 'pickup', rate_card_amount: 2010, total: 1900, delivery_eta: 'Same day', delivery_eta_time: 'soon' },
+      { courier_id: 'fez', courier_name: 'Fez delivery', service_code: 'fez_std', service_type: 'pickup', rate_card_amount: 1000, total: 900, delivery_eta: 'Within 2 - 3 working days' },
+      { courier_id: 'gig', courier_name: 'GIG Logistics', service_code: 'gig_terminal', service_type: 'pickup', rate_card_amount: 1500, total: 1400, delivery_eta: 'Collect at GIG centre in 2 days' },
       { courier_id: 'abc', courier_name: 'ABC Cargo', service_code: 'abc_dropoff', service_type: 'dropoff', rate_card_amount: 1200, total: 1100, delivery_eta: '3 days' },
+      { courier_id: 'xyz', courier_name: 'XYZ Express', service_code: 'xyz_std', rate_card_amount: 1100, total: 1000, delivery_eta: '2 days' },
+      { courier_id: 'stn', courier_name: 'Station Co', service_code: 'stn_std', service_type: 'pickup', pickup_station: { name: 'Ikeja hub' }, rate_card_amount: 1000, total: 900, delivery_eta: '2 days' },
     ], fastest_courier: { courier_id: 'kwik', service_code: 'kwik_bike' } });
     if (u.pathname.endsWith('/shipping/labels')) {
       if (labelFails-- > 0) return reply(null, 400, { message: 'request token expired' });
@@ -117,14 +119,14 @@ await sql.begin(async (tx) => { await tx`select set_config('request.jwt.claim.su
 let r = await post({ action: 'quote', order: ord.id }, 'cust');
 check('a customer cannot get courier prices', /not found/i.test(r.error || ''), r);
 r = await post({ action: 'quote', order: ord.id }, 'shop');
-check('only door-to-door couriers are offered (no centre pickup, no drop-off at the courier)', !r.list?.some((q) => q.service_code === 'gig_terminal' || q.courier_id === 'abc'), r.list);
+check('only door-to-door couriers are offered (no centre pickup, no drop-off at the courier, none unmarked or with a station)', !r.list?.some((q) => ['gig_terminal', 'abc_dropoff', 'xyz_std', 'stn_std'].includes(q.service_code)), r.list);
 check('the shop gets prices, cheapest first, margin added, rounded', r.list?.length === 2 && r.list[0].courier_id === 'kwik' && r.list[0].price === 2250 && r.list[1].price === 3350 && r.list[0].cheapest && r.list[0].fastest, r);
 check('what ShopDesk pays and the booking token stay on the server', !('cost' in r.list[0]) && !('token' in r.list[0]), r.list?.[0]);
 check('a bad eta is dropped', r.list?.[0].eta === null && r.list?.[1].eta === '2030-01-03T12:00:00.000Z', r.list);
 const [{ pickup_code }] = await sql`select pickup_code from shops where id = ${shop.id}`;
 check('the pickup address code is kept', Number(pickup_code) === 111, pickup_code);
 const rates = calls.find((c) => c.url.endsWith('/fetch_rates'));
-check('the rates request names the category and the parcel', rates.body.category_id === 98246239 && rates.body.reciever_address_code === 222 && rates.body.package_items[0].quantity === '1', rates.body);
+check('the rates request asks for pickup couriers only and names the category and the parcel', rates.body.service_type === 'pickup' && rates.body.category_id === 98246239 && rates.body.reciever_address_code === 222 && rates.body.package_items[0].quantity === '1', rates.body);
 const validated = calls.filter((c) => c.url.endsWith('/address/validate')).map((c) => c.body.address);
 check('the area is not added twice', validated.includes('3 Admiralty Way, Lekki Phase 1, Nigeria'), validated);
 

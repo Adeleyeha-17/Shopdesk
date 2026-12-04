@@ -244,6 +244,7 @@ async function shipbubbleQuotes(sql, api, info) {
     d = await api.ship('/shipping/fetch_rates', {
       sender_address_code: from,
       reciever_address_code: to,
+      service_type: 'pickup', // only couriers whose rider collects from the shop
       pickup_date: lagosDate(),
       category_id: await categoryFor(api, shop.sells),
       package_items: (items || []).map((i) => ({
@@ -302,8 +303,11 @@ const NOT_DOOR = /drop[\s_-]?off|terminal|\bhub\b|cent(er|re)|station|collection
 const BLOCKED = /\bfez\b/i;
 export const blocked = (c) => BLOCKED.test([c.courier_id, c.courier_name, c.service_code].filter(Boolean).join(' '));
 
+// Door to door only: Shipbubble marks each option "pickup" (a rider collects from the shop) or "dropoff" (the shop takes it
+// to a station). Only "pickup" options with no dropoff station are kept, and none that mention a terminal or a hub.
 export function doorToDoor(c) {
-  if (/drop/i.test(String(c.service_type || ''))) return false;
+  if (String(c.service_type || '').toLowerCase() !== 'pickup') return false;
+  if (c.dropoff_station || c.pickup_station) return false;
   const words = [c.courier_name, c.service_code, c.service_type, c.delivery_eta, c.pickup_eta, c.info, c.description].filter(Boolean).join(' ');
   return !NOT_DOOR.test(words);
 }
