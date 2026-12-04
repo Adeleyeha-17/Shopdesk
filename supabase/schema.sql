@@ -4278,6 +4278,9 @@ grant execute on function public.save_cart(text, jsonb), public.my_cart(text), p
 alter table public.shipments add column if not exists provider text not null default 'shipbubble';
 alter table public.shipments drop constraint if exists shipments_provider_check;
 alter table public.shipments add constraint shipments_provider_check check (provider in ('shipbubble'));
+-- orders whose courier was Fez book Shipbubble's cheapest courier at the price the customer paid (updates/044.sql)
+update public.orders set delivery_quote = (delivery_quote - 'token' - 'service_code') || '{"courier_id": null, "name": "ShopDesk Delivery"}'::jsonb
+where delivery_quote->>'courier_id' = 'fez';
 
 create or replace function public.money_quote_info(p_order bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$

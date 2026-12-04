@@ -181,14 +181,16 @@ export async function categoryFor(api, sells) {
   return other.category_id;
 }
 
-async function addressCode(api, who) {
+// Shipbubble's code for an address, or null (why: Shipbubble's own reason, kept for the message to the shop).
+async function addressCode(api, who, why = {}) {
   try {
     const d = await api.ship('/shipping/address/validate', who);
     if (!d?.address_code) throw new Error('no address code');
     return d.address_code;
   } catch (e) {
     if (e instanceof Say) throw e;
-    console.error('address check: ' + e.message);
+    console.error('address check: ' + e.message + ' ' + JSON.stringify(e.body?.errors || e.body || {}).slice(0, 300));
+    why.message = String(e.message || '').slice(0, 160);
     return null;
   }
 }
@@ -196,10 +198,12 @@ async function addressCode(api, who) {
 // Gets the pickup address code of the shop (checked once, kept until the shop changes its pickup address).
 async function pickupCode(sql, api, shop) {
   if (shop.pickup_code) return shop.pickup_code;
+  const why = {};
   const code = await addressCode(api, {
     name: shop.name, email: shop.email, phone: shop.phone || '', address: shop.pickup_address,
-  });
-  if (!code) throw say('The courier service couldn’t find your pickup address. Check it on the Shop tab: add the street, area and city.');
+  }, why);
+  if (!code) throw say('The courier service couldn’t find your pickup address. Check it on the Shop tab: add the street, area and city.'
+    + (why.message ? ' (Shipbubble says: ' + why.message + ')' : ''));
   await sql`update public.shops set pickup_code = ${code} where id = ${shop.id} and pickup_address = ${shop.pickup_address}`;
   return code;
 }
@@ -294,8 +298,8 @@ export async function bookCourier(sql, api, quote, info) {
     if (/balance|insufficient|fund/i.test(e.message)) return walletLow(sql, 'Shipbubble', e.message);
     console.error('label (saved prices): ' + e.message);
     const fresh = await fetchQuotes(sql, api, info);
-    const again = fresh.find((q) => q.courier_id === quote.courier_id && q.service_code === quote.service_code);
-    if (!again) throw say(quote.name + ' can’t take this order now. Use your own rider, or ask ShopDesk to change the courier.');
+    // the same courier again, or else the cheapest one (the customer's price stays)
+    const again = fresh.find((q) => q.courier_id === quote.courier_id && q.service_code === quote.service_code) || fresh[0];
     try {
       label = await createLabel(api, again);
       quote = again;
