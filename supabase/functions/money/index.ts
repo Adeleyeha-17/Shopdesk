@@ -181,16 +181,40 @@ export async function categoryFor(api, sells) {
   return other.category_id;
 }
 
-// Shipbubble's code for an address, or null (why: Shipbubble's own reason, kept for the message to the shop).
-async function addressCode(api, who, why = {}) {
+// Shipbubble only finds an address with its city, state and country. Checkout areas (src/customer/areas.js) are Lagos areas
+// or cities, so the state and "Nigeria" are added when the address doesn't say them.
+const LAGOS_AREAS = ['abule egba', 'agege', 'ajah', 'alaba', 'alimosho', 'amuwo odofin', 'anthony', 'apapa', 'badagry', 'banana island',
+  'berger', 'dolphin estate', 'ebute metta', 'egbeda', 'ejigbo', 'epe', 'festac', 'gbagada', 'ibeju-lekki', 'idimu', 'ifako', 'igando',
+  'ijaiye', 'ijora', 'ikeja', 'ikeja gra', 'ikorodu', 'ikota', 'ikotun', 'ikoyi', 'ilupeju', 'ipaja', 'isolo', 'jakande', 'ketu',
+  'lagos island', 'lekki phase 1', 'lekki (chevron, osapa, agungi)', 'magodo', 'maryland', 'mile 2', 'mushin', 'obalende', 'ogba',
+  'ogudu', 'ojo', 'ojodu', 'ojota', 'okota', 'omole', 'oniru', 'opebi', 'oregun', 'oshodi', 'palmgrove', 'sangotedo', 'satellite town',
+  'shomolu', 'surulere', 'victoria island', 'yaba'];
+const CITY_STATES = { abeokuta: 'Ogun', abuja: 'FCT', akure: 'Ondo', asaba: 'Delta', awka: 'Anambra', 'benin city': 'Edo', calabar: 'Cross River',
+  enugu: 'Enugu', ibadan: 'Oyo', 'ijebu ode': 'Ogun', ilorin: 'Kwara', jos: 'Plateau', kaduna: 'Kaduna', kano: 'Kano', lokoja: 'Kogi',
+  'mowe / ibafo': 'Ogun', ogbomosho: 'Oyo', onitsha: 'Anambra', osogbo: 'Osun', 'ota / sango': 'Ogun', owerri: 'Imo',
+  'port harcourt': 'Rivers', uyo: 'Akwa Ibom', warri: 'Delta' };
+export function fullAddress(address, area) {
+  let a = String(address || '').trim().replace(/[,\s]+$/, '');
+  const has = (w) => a.toLowerCase().includes(w.toLowerCase());
+  const ar = String(area || '').trim();
+  const key = ar.toLowerCase();
+  if (ar && !has(ar.replace(/\s*\(.*\)$/, ''))) a += ', ' + ar.replace(/\s*\(.*\)$/, '');
+  const state = LAGOS_AREAS.includes(key) ? 'Lagos' : CITY_STATES[key];
+  if (state && !has(state)) a += ', ' + state + (state === 'FCT' ? '' : ' State');
+  if (!has('nigeria')) a += ', Nigeria';
+  return a;
+}
+
+// Shipbubble's code for an address, or null.
+async function addressCode(api, who) {
   try {
-    const d = await api.ship('/shipping/address/validate', who);
+    const { area, ...rest } = who;
+    const d = await api.ship('/shipping/address/validate', { ...rest, address: fullAddress(who.address, area) });
     if (!d?.address_code) throw new Error('no address code');
     return d.address_code;
   } catch (e) {
     if (e instanceof Say) throw e;
-    console.error('address check: ' + e.message + ' ' + JSON.stringify(e.body?.errors || e.body || {}).slice(0, 300));
-    why.message = String(e.message || '').slice(0, 160);
+    console.error('address check (' + fullAddress(who.address, who.area) + '): ' + e.message);
     return null;
   }
 }
@@ -198,12 +222,10 @@ async function addressCode(api, who, why = {}) {
 // Gets the pickup address code of the shop (checked once, kept until the shop changes its pickup address).
 async function pickupCode(sql, api, shop) {
   if (shop.pickup_code) return shop.pickup_code;
-  const why = {};
   const code = await addressCode(api, {
     name: shop.name, email: shop.email, phone: shop.phone || '', address: shop.pickup_address,
-  }, why);
-  if (!code) throw say('The courier service couldn’t find your pickup address. Check it on the Shop tab: add the street, area and city.'
-    + (why.message ? ' (Shipbubble says: ' + why.message + ')' : ''));
+  });
+  if (!code) throw say('The courier service couldn’t find your pickup address. On the Shop tab, write it as number, street, area, city and state.');
   await sql`update public.shops set pickup_code = ${code} where id = ${shop.id} and pickup_address = ${shop.pickup_address}`;
   return code;
 }
@@ -212,9 +234,8 @@ async function pickupCode(sql, api, shop) {
 async function shipbubbleQuotes(sql, api, info) {
   const { order, shop, items, margin } = info;
   const from = await pickupCode(sql, api, shop);
-  const address = order.area && !order.address.toLowerCase().includes(String(order.area).toLowerCase()) ? order.address + ', ' + order.area : order.address;
   const to = await addressCode(api, {
-    name: order.name, email: order.email || 'order' + order.id + '@shopdesk.com.ng', phone: order.phone, address,
+    name: order.name, email: order.email || 'order' + order.id + '@shopdesk.com.ng', phone: order.phone, address: order.address, area: order.area,
     ...(order.lat != null && order.lng != null ? { latitude: Number(order.lat), longitude: Number(order.lng) } : {}),
   });
   if (!to) throw say('The courier service couldn’t find the delivery address. Ask the customer for the street, area and city, or use your own rider.');

@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const copy = path.join(os.tmpdir(), 'shopdesk-money-' + process.pid + '.mjs');
 fs.writeFileSync(copy, fs.readFileSync(path.join(here, '../../supabase/functions/money/index.ts'), 'utf8')
   .replace("'npm:postgres@3.4.5'", JSON.stringify(import.meta.resolve('postgres'))));
-const { handle, bankCode, nubanOk, likelyBanks } = await import(pathToFileURL(copy).href);
+const { handle, bankCode, nubanOk, likelyBanks, fullAddress } = await import(pathToFileURL(copy).href);
 fs.unlinkSync(copy);
 
 const sql = postgres({ database: process.env.TEST_DB || 'shopdesk_test', max: 3, onnotice: () => {} });
@@ -125,7 +125,7 @@ check('the pickup address code is kept', Number(pickup_code) === 111, pickup_cod
 const rates = calls.find((c) => c.url.endsWith('/fetch_rates'));
 check('the rates request names the category and the parcel', rates.body.category_id === 98246239 && rates.body.reciever_address_code === 222 && rates.body.package_items[0].quantity === '1', rates.body);
 const validated = calls.filter((c) => c.url.endsWith('/address/validate')).map((c) => c.body.address);
-check('the area is not added twice', validated.includes('3 Admiralty Way, Lekki Phase 1'), validated);
+check('the area is not added twice', validated.includes('3 Admiralty Way, Lekki Phase 1, Nigeria'), validated);
 
 r = await post({ action: 'pick', order: ord.id, courier_id: 'kwik', service_code: 'kwik_bike' }, 'shop');
 check('picking sets the fee', r.price === 2250, r);
@@ -355,6 +355,13 @@ r = await post({ action: 'pay', token: t7b, how: 'card' }, 'cust');
 check('with every gateway down, the customer is told to pay the shop straight', /isn.t working right now|Paystack isn.t working/.test(r.error || ''), r);
 await sql`update orders set status = 'cancelled' where public_token = ${t7b}::uuid`;
 gw.paystackDown = false;
+
+check('addresses go to Shipbubble with the area, state and country',
+  fullAddress('4, Oluwole Salako Street, Obawole, near Obawole', 'Ogba') === '4, Oluwole Salako Street, Obawole, near Obawole, Ogba, Lagos State, Nigeria'
+  && fullAddress('Plot 24 and 25, Block A, Acme Road, Ogba Industrial Estate, Ikeja, Lagos') === 'Plot 24 and 25, Block A, Acme Road, Ogba Industrial Estate, Ikeja, Lagos, Nigeria'
+  && fullAddress('12 Aba Road', 'Port Harcourt') === '12 Aba Road, Port Harcourt, Rivers State, Nigeria'
+  && fullAddress('3 Admiralty Way, Lekki', 'Lekki (Chevron, Osapa, Agungi)') === '3 Admiralty Way, Lekki, Lagos State, Nigeria',
+  [fullAddress('4, Oluwole Salako Street, Obawole, near Obawole', 'Ogba'), fullAddress('3 Admiralty Way, Lekki', 'Lekki (Chevron, Osapa, Agungi)')]);
 
 // ---------- a delivery order for the tests below ----------
 Object.assign(ENV, { SHIPBUBBLE_API_KEY: 'sb_sandbox_xyz' });
