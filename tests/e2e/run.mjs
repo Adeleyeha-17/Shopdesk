@@ -493,7 +493,7 @@ await step('Help is a tab: a recent delivered order can be reported from there, 
   await see('How can we help?');
   expect((await tab('Help').getAttribute('aria-current')) === 'page', 'the Help tab is not marked as open');
   await p.locator('.faq summary').first().click();
-  expect((await p.locator('.faq details[open] p').innerText()).includes('never holds your money'), 'the answer did not open');
+  expect((await p.locator('.faq details[open] p').innerText()).includes('Only ever pay to the account on your order'), 'the answer did not open');
   await p.locator('.help-order').first().waitFor();
   const claim = p.locator('.help-order .claim').first();
   const words = await claim.innerText();

@@ -13,7 +13,7 @@ import { FollowShopDesk } from '../shared/Social.jsx';
 const FOR_BUYERS = [
   [
     'How do I pay for my order?',
-    "You pay the shop directly, by transfer to the account shown on your order. Put the order code in the transfer note, then tap \"I've sent the money\". The shop confirms once the money arrives. ShopDesk never holds your money.",
+    "Online, on your order page: by card or bank transfer, and your payment is confirmed by itself. Some shops also take a transfer straight to the account shown on your order: put the order code in the transfer note, tap \"I've sent the money\", and the shop confirms once it arrives. Only ever pay to the account on your order.",
   ],
   [
     "What if I don't pay straight away?",
@@ -21,7 +21,7 @@ const FOR_BUYERS = [
   ],
   [
     'How much is delivery, and who pays it?',
-    'Each shop decides. Some deliver for free; others add a fee for your area, and you see it on your order before you pay. You can also choose to pick up from the shop.',
+    'Each shop decides. Some deliver for free; others add a delivery fee or a courier\'s price, and you see it on your order before you pay. You can also choose to pick up from the shop.',
   ],
   [
     'Something is wrong with my order. What do I do?',
@@ -45,11 +45,11 @@ const FOR_SHOPS = [
   ],
   [
     'How much does ShopDesk cost?',
-    'Nothing. There is no monthly plan, and your shop never closes for not paying.',
+    'Nothing to open or keep a shop. There is no monthly plan, and your shop never closes for not paying. ShopDesk earns from a small fee on online payments, which the customer pays on top, and from ShopDesk Delivery.',
   ],
   [
     'How do customers pay me?',
-    'Straight into your own bank account: every order shows your account and an order code for the transfer note. When the money arrives, check your bank app, then tap Money in on the order. ShopDesk never holds your money.',
+    'Online: the customer pays on their order page, and the full price of the goods goes to your own bank account. The card fee and ShopDesk\'s fee are added on top for the customer. Or by transfer straight to your account: every order shows your account and an order code for the transfer note. When the money arrives, check your bank app, then tap Money in on the order. A screenshot is not proof of payment.',
   ],
   [
     "What if a customer doesn't pay?",
@@ -57,7 +57,7 @@ const FOR_SHOPS = [
   ],
   [
     'How do delivery fees work?',
-    'You choose whether the customer pays delivery or you deliver for free. If the customer pays, you type the fee on each order before they pay, so it fits the rider and the distance.',
+    'With ShopDesk Delivery, you pick a courier on each order and its price is added for the customer, who pays online. A rider collects from your door. Without it, you choose whether the customer pays delivery or you deliver for free; if the customer pays, you type the fee on each order before they pay.',
   ],
   [
     'A customer reported a problem. What now?',
