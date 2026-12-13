@@ -65,7 +65,7 @@ const FOR_SHOPS = [
   ],
   [
     "What if I can't send a paid order?",
-    'Once an order is paid it can\'t be cancelled, so only take orders you can fill. A delivery order paid online and not sent within 5 days is cancelled and the customer refunded by itself (you are reminded at 3 days), and the refund comes off your next online sales.',
+    'Once an order is paid it can\'t be cancelled, so only take orders you can fill. A delivery order paid online and not sent within 5 days is cancelled and the customer refunded by itself (you are reminded 2 days before), and the refund comes off your next online sales. For a made-to-order product you get its days to make it plus 2.',
   ],
   [
     'How do I reach ShopDesk?',

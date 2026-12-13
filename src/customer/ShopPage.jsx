@@ -107,6 +107,7 @@ function ProductSheet({ p, cart, set, onClose }) {
                 )}
               </div>
             </div>
+            {p.make_days > 0 && <div className="sub made">Made to order · ready {p.make_days} days after you pay</div>}
             <p className="about">{about}</p>
             {opts.length > 0 && <div className="sub">Choose a {word}</div>}
           </>
@@ -117,7 +118,10 @@ function ProductSheet({ p, cart, set, onClose }) {
               <h2 id="sheetTitle" className="sheet-title">
                 {p.name}
               </h2>
-              <div className="sub">Choose a {word}</div>
+              <div className="sub">
+                Choose a {word}
+                {p.make_days > 0 ? ` · made to order, ready ${p.make_days} days after you pay` : ''}
+              </div>
             </div>
           </div>
         )}
@@ -862,6 +866,7 @@ export function ShopPage({ slug, step = 'shop' }) {
                           <span className="sub">{p.stock} left</span>
                         )}
                       </div>
+                      {p.make_days > 0 && <div className="sub made">Made to order · {p.make_days} days</div>}
                       {opts.length > 0 && p.stock > 0 ? (
                         <button className="linkbtn optnames" onClick={() => setPicking(p.id)}>
                           {opts.map((o) => o.name).join(' · ')}
@@ -1190,6 +1195,7 @@ export function ShopPage({ slug, step = 'shop' }) {
                     <strong>{l.name}</strong>
                     <span className="sub num">
                       {l.q} × {naira(l.price)}
+                      {l.p.make_days > 0 ? ` · ready in ${l.p.make_days} days` : ''}
                     </span>
                   </div>
                   <span className="num">{naira(l.price * l.q)}</span>

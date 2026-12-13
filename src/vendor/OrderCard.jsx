@@ -278,6 +278,14 @@ export function OrderCard({
         </div>
       )}
       {o.note && <div className="order-note">Note: “{o.note}”</div>}
+      {o.make_days > 0 && ['awaiting', 'part', 'paid'].includes(o.status) && (
+        <div className="order-note">
+          Made to order · {o.make_days} days
+          {o.status === 'paid' && o.paid_at && !pickup
+            ? ` · send by ${dayOf(Date.parse(o.paid_at) + Math.max(5, o.make_days + 2) * DAY)}`
+            : ''}
+        </div>
+      )}
       <div className="items">
         {where}
         <MapPin o={o} />
