@@ -40,8 +40,8 @@ set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000
 select cancel_order(:o1, 'out_of_stock', '');
 reset role;
 select status from orders where id = :o1;
-\echo R1b not sent within 5 days: cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|not_sent, 20, 11000|11000|due, 11000, the message to the shop):
-update orders set paid_at = now() - interval '6 days' where id = :o1;
+\echo R1b not sent within 7 days: cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|not_sent, 20, 11000|11000|due, 11000, the message to the shop):
+update orders set paid_at = now() - interval '8 days' where id = :o1;
 select money_tidy() \g /dev/null
 select status || '|' || cancel_reason from orders where id = :o1;
 select stock from products where id = :'pid';
@@ -103,13 +103,13 @@ set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000
 select confirm_payment(:o4, 'tap', null) \g /dev/null
 select cancel_order(:o4, 'out_of_stock', '');
 reset role;
-\echo R7 a paid delivery order not sent: warned once at 3 days, cancelled and refunded at 5 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
+\echo R7 a paid delivery order not sent: warned once at 5 days, cancelled and refunded at 7 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
 select pg_temp.paid_order('SDRF-0005') as o5 \gset
-update orders set paid_at = now() - interval '4 days' where id = :o5;
+update orders set paid_at = now() - interval '6 days' where id = :o5;
 select money_tidy();
 select title || '|' || left(body, 22) from notifications where order_id = :o5 and kind = 'late';
 select money_tidy();
-update orders set paid_at = now() - interval '6 days' where id = :o5;
+update orders set paid_at = now() - interval '8 days' where id = :o5;
 select money_tidy();
 select status || '|' || cancel_reason from orders where id = :o5;
 select sum(amount) from refunds where order_id = :o5;
@@ -185,8 +185,8 @@ set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
 select money_book_info(:o8);
 set request.jwt.claim.sub = '';
 update orders set courier_spent = 3200 where id = :o8;
-\echo R11e not sent in 5 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
-update orders set paid_at = now() - interval '6 days', back_at = now() - interval '6 days' where id = :o8;
+\echo R11e not sent in 7 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
+update orders set paid_at = now() - interval '8 days', back_at = now() - interval '8 days' where id = :o8;
 select money_tidy() \g /dev/null
 select status from orders where id = :o8;
 select sum(amount) || '|' || sum(shop_part) from refunds where order_id = :o8;

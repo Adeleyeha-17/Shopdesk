@@ -2,7 +2,7 @@ R1 a shop cannot cancel an order once it is paid (expect the error, and the orde
 psql:refunds.sql:40: ERROR:  Only unpaid orders can be cancelled.
 CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
 paid
-R1b not sent within 5 days: cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|not_sent, 20, 11000|11000|due, 11000, the message to the shop):
+R1b not sent within 7 days: cancelled, the stock is back, all 11000 goes back to the customer and the shop owes it (expect cancelled|not_sent, 20, 11000|11000|due, 11000, the message to the shop):
 cancelled|not_sent
 20
 11000|11000|due
@@ -42,7 +42,7 @@ You were right. ₦3,000 is going back to your card or account.
 R6 an order paid to the shop account cannot be cancelled once paid either (expect the error):
 psql:refunds.sql:104: ERROR:  Only unpaid orders can be cancelled.
 CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
-R7 a paid delivery order not sent: warned once at 3 days, cancelled and refunded at 5 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
+R7 a paid delivery order not sent: warned once at 5 days, cancelled and refunded at 7 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
 1
 Send KC-92 now|It's paid. Send it by 
 0
@@ -61,7 +61,7 @@ KC-93: out for delivery. Keep your phone close: the rider will call.
 R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
 paid|true
 0
-Courier sent it back|GIG Logistics couldn't deliver KC-94. The delivery money went on that trip, so send it again with your own rider within 5 days, or the customer is refunded.
+Courier sent it back|GIG Logistics couldn't deliver KC-94. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
 KC-94: the courier couldn't deliver it. The shop is sending it again.
 R11 ShopDesk never pays for delivery out of pocket. Paid 3500 for delivery: that is the most a courier can cost (expect 3500, 3500):
 3500
@@ -75,11 +75,11 @@ R11c booked again for 3200 and the courier brings it back: that money stays spen
 
 paid|3200
 300
-Kwik couldn't deliver KC-95. The delivery money went on that trip, so send it again with your own rider within 5 days, or the customer is refunded.
+Kwik couldn't deliver KC-95. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
 R11d all of it spent: ShopDesk Delivery refuses, the shop sends it itself (expect the error):
 psql:refunds.sql:185: ERROR:  The delivery money for this order went on the courier that brought it back. Send it with your own rider.
 CONTEXT:  PL/pgSQL function money_book_info(bigint) line N at RAISE
-R11e not sent in 5 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
+R11e not sent in 7 days after that: the customer gets back all but the 3200 spent on the courier; ShopDesk covers its unspent 300, the shop owes the 10000 that went to it (expect cancelled, 10300|10000):
 cancelled
 10300|10000
 R11f delivered, then a bad item refunded in full: delivery was spent, so the shop owes it all (expect 13500|13500):

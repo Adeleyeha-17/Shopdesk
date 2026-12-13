@@ -2141,8 +2141,8 @@ begin
     where o.customer_says_paid and o.status in ('awaiting', 'part') and o.customer_says_paid_at < now() - interval '1 day' group by s.id
     union all
     select jsonb_build_object('kind', 'not_sent', 'level', 1, 'shop_id', s.id, 'shop', s.name, 'slug', s.slug, 'whatsapp', s.whatsapp, 'since', min(o.paid_at),
-      'text', count(*) || case when count(*) = 1 then ' paid order hasn''t' else ' paid orders haven''t' end || ' been sent after 3 days')
-    from public.orders o join public.shops s on s.id = o.shop_id where o.status = 'paid' and o.paid_at < now() - interval '3 days' group by s.id
+      'text', count(*) || case when count(*) = 1 then ' paid order hasn''t' else ' paid orders haven''t' end || ' been sent after 5 days')
+    from public.orders o join public.shops s on s.id = o.shop_id where o.status = 'paid' and o.paid_at < now() - interval '5 days' group by s.id
     union all
     select jsonb_build_object('kind', 'not_delivered', 'level', 2, 'shop_id', s.id, 'shop', s.name, 'slug', s.slug, 'whatsapp', s.whatsapp, 'since', min(o.paid_at),
       'text', count(*) || case when count(*) = 1 then ' order is' else ' orders are' end || ' marked on its way but not delivered a week after payment')
@@ -3297,8 +3297,8 @@ begin
     delete from public.shipments where order_id = v.id;
     perform public.notify(s.owner_id, v.id, 'delivery_cancelled', case when st = 'returned' then 'Courier sent it back' else 'Courier cancelled' end,
       sh.courier || case when st = 'returned' then ' couldn''t deliver ' else ' cancelled ' end || c
-        || case when st = 'returned' then '. The delivery money went on that trip, so send it again with your own rider within 5 days, or the customer is refunded.'
-           else '. Book again or use your own rider within 5 days, or the customer is refunded.' end, '/?order=' || v.id || '#orders');
+        || case when st = 'returned' then '. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.'
+           else '. Book again or use your own rider within 7 days, or the customer is refunded.' end, '/?order=' || v.id || '#orders');
     perform public.notify(v.customer_id, v.id, 'delivery_moved', s.name, c || ': the courier ' || case when st = 'returned' then 'couldn''t deliver it' else 'cancelled' end
       || '. The shop is sending it again.', cu);
   elsif st is distinct from old_st and v.status = 'out' then
@@ -4558,7 +4558,7 @@ grant execute on function public.admin_shop_debts(), public.admin_forgive_debt(b
 
 -- ---------- refunds that go back by themselves, and couriers that are watched (see updates/042.sql) ----------
 
-alter table public.orders add column if not exists back_at timestamptz;        -- the courier gave it back: the 5 days start again
+alter table public.orders add column if not exists back_at timestamptz;        -- the courier gave it back: the 7 days start again
 alter table public.orders add column if not exists late_warned_at timestamptz; -- the shop was told to send it
 alter table public.shipments add column if not exists stall_warned_at timestamptz;
 
@@ -4681,8 +4681,8 @@ $$;
 
 
 
--- Every 10 minutes (cron below): paid delivery orders that haven't gone out (warned at 3 days, cancelled and refunded at
--- 5), and couriers that haven't picked up a day after booking.
+-- Every 10 minutes (cron below): paid delivery orders that haven't gone out (warned at 5 days, cancelled and refunded at
+-- 7), and couriers that haven't picked up a day after booking.
 create or replace function public.money_tidy() returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; v_back int;
@@ -4693,24 +4693,24 @@ begin
       o.courier_spent as spent
     from public.orders o join public.shops s on s.id = o.shop_id
     where o.status = 'paid' and o.mode = 'delivery' and o.paid_at is not null
-      and greatest(o.paid_at, coalesce(o.back_at, o.paid_at)) < now() - interval '3 days'
+      and greatest(o.paid_at, coalesce(o.back_at, o.paid_at)) < now() - interval '5 days'
       and not exists (select 1 from public.shipments sh where sh.order_id = o.id)
       and public.order_refund_room(o.id) > 0
       and not exists (select 1 from public.payments pm where pm.order_id = o.id and pm.method <> 'online')
   loop
-    if r.since < now() - interval '5 days' then
+    if r.since < now() - interval '7 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
       -- delivery money already spent on a courier that brought it back doesn't go back
-      v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 5 days');
-      perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 5 days. ' || public.naira(v_back)
+      v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 7 days');
+      perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 7 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');
       insert into public.audit_log (actor, action, shop_id, detail)
-      select null, 'auto_cancel', o.shop_id, left(r.code || ': paid but not sent in 5 days. Cancelled and ' || public.naira(v_back) || ' refunded.', 300)
+      select null, 'auto_cancel', o.shop_id, left(r.code || ': paid but not sent in 7 days. Cancelled and ' || public.naira(v_back) || ' refunded.', 300)
       from public.orders o where o.id = r.id;
       n := n + 1;
     elsif r.late_warned_at is null or r.late_warned_at < r.since then
-      perform public.notify(r.owner_id, r.id, 'late', 'Send ' || r.code || ' now', 'It''s paid. Send it by ' || public.lagos_time(r.since + interval '5 days')
+      perform public.notify(r.owner_id, r.id, 'late', 'Send ' || r.code || ' now', 'It''s paid. Send it by ' || public.lagos_time(r.since + interval '7 days')
         || ', or it''s cancelled and the customer refunded.', '/?order=' || r.id || '#orders');
       update public.orders set late_warned_at = now() where id = r.id;
       n := n + 1;
