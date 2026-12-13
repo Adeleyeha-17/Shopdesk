@@ -83,7 +83,7 @@ export function TermsPage() {
             </li>
             <li>
               If you paid online, a refund goes back to your card or account. The card fee and ShopDesk's fee are not
-              refunded. A delivery order paid online that the shop doesn't send within 5 days (for made-to-order items, the days shown plus 2) is cancelled and
+              refunded. A delivery order paid online that the shop doesn't send within 5 days is cancelled and
               refunded. If a courier already tried to deliver it and brought it back, that delivery fee isn't
               refunded.
             </li>

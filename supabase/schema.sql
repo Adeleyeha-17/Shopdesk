@@ -412,9 +412,6 @@ alter table public.products add constraint products_sale_price_check check (sale
 alter table public.products add column if not exists option_label text not null default '' check (char_length(option_label) <= 20);
 -- What the shop says about a product (optional). Customers read it in the product's details.
 alter table public.products add column if not exists description text not null default '' check (char_length(description) <= 300);
--- Made to order: how many days the shop needs to make it after payment (null: ready now). Orders keep the longest wait.
-alter table public.products add column if not exists make_days integer check (make_days between 1 and 30);
-alter table public.orders add column if not exists make_days integer check (make_days between 1 and 30);
 create table if not exists public.product_options (
   id uuid primary key default gen_random_uuid(),
   product_id uuid not null references public.products(id) on delete cascade,
@@ -991,7 +988,7 @@ language sql stable security definer set search_path = public as $$
       'has_coupons', exists (select 1 from public.coupons c where c.shop_id = s.id and c.active
         and (c.ends_on is null or c.ends_on >= (now() at time zone 'Africa/Lagos')::date))) || public.shop_rating(s.id),
     'products', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'price', p.price, 'sale_price', p.sale_price, 'stock', p.stock,
-        'photo_path', p.photo_path, 'option_label', p.option_label, 'description', p.description, 'make_days', p.make_days,
+        'photo_path', p.photo_path, 'option_label', p.option_label, 'description', p.description,
         'options', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name, 'price', o.price, 'sale_price', o.sale_price, 'stock', o.stock)
           order by o.sort_order, o.created_at) from public.product_options o where o.product_id = p.id), '[]'::jsonb)) order by p.created_at desc)
       from public.products p where p.shop_id = s.id and p.active and not p.hidden_by_admin), '[]'::jsonb))
@@ -1008,7 +1005,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_shop public.shops; v_order public.orders; v_item jsonb; v_prod public.products; v_opt public.product_options; v_qty int; v_total int := 0;
   v_mode text; v_price int; v_full int; v_addr text; v_lat float8; v_lng float8; v_area text; v_source text;
-  v_note text; v_coupon public.coupons; v_discount int := 0; v_make int;
+  v_note text; v_coupon public.coupons; v_discount int := 0;
 begin
   if auth.uid() is null then raise exception 'Sign in to order.'; end if;
   if public.is_blocked(auth.uid()) then raise exception 'Your account can''t place orders. Contact ShopDesk.'; end if;
@@ -1083,7 +1080,6 @@ begin
     values (v_order.id, v_prod.id, v_opt.id, coalesce(v_opt.name, ''), v_prod.name || coalesce(' · ' || v_opt.name, ''), v_price, v_qty, v_prod.photo_path,
             case when v_price < v_full then v_full end);
     v_total := v_total + v_price * v_qty;
-    v_make := greatest(v_make, v_prod.make_days);
   end loop;
   -- a discount code, checked on the real prices; items_total is what's left after it
   if char_length(trim(coalesce(p_customer->>'coupon', ''))) > 0 then
@@ -1091,8 +1087,7 @@ begin
     v_coupon := public.coupon_for(v_shop.id, p_customer->>'coupon', v_total, auth.uid());
     v_discount := public.coupon_discount(v_coupon, v_total);
   end if;
-  update public.orders set items_total = v_total - v_discount, discount = v_discount, coupon_id = v_coupon.id, coupon_code = coalesce(v_coupon.code, ''),
-    make_days = v_make
+  update public.orders set items_total = v_total - v_discount, discount = v_discount, coupon_id = v_coupon.id, coupon_code = coalesce(v_coupon.code, '')
   where id = v_order.id;
   perform public.notify(v_shop.owner_id, v_order.id, 'new_order', 'New order ' || public.order_code(v_shop.order_prefix, v_order.id),
     v_order.customer_name || ' · ' || public.naira(v_total - v_discount) || case when v_mode = 'pickup' then ' · pick-up' else '' end
@@ -1108,7 +1103,7 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('order_id', o.id, 'status', o.status, 'mode', o.mode, 'items_total', o.items_total, 'delivery_fee', o.delivery_fee,
     'delivery_paid_by', o.delivery_paid_by, 'amount_paid', o.amount_paid, 'customer_says_paid', o.customer_says_paid,
     'created_at', o.created_at, 'confirmed_at', o.confirmed_at, 'paid_at', o.paid_at, 'out_at', o.out_at, 'deliver_by', o.deliver_by,
-    'received_at', o.received_at, 'received_by', o.received_by, 'done_at', o.done_at, 'make_days', o.make_days,
+    'received_at', o.received_at, 'received_by', o.received_by, 'done_at', o.done_at,
     'rider_name', case when o.status = 'out' or (o.status = 'delivered' and o.done_at > now() - interval '2 days') then o.rider_name end,
     'rider_phone', case when o.status = 'out' or (o.status = 'delivered' and o.done_at > now() - interval '2 days') then o.rider_phone end,
     'saved', o.customer_id is not null, 'mine', o.customer_id is not null and o.customer_id = auth.uid(),
@@ -1776,8 +1771,7 @@ $$;
 -- Adds a product, or changes one, in a single step: name, photo, price and sale price, when to warn, and its choices
 -- (what they're called, and each one's name, price, sale price and stock). Prices can change any time; orders already
 -- placed keep the prices they were placed at. p is
---   { name, description, photo_path, price, sale_price, stock, low_at, option_label, make_days, options: [{ id, name, price, sale_price, stock }] }
--- make_days: made to order, ready that many days after payment (1 to 30); null means ready now. Left out, it stays as it is.
+--   { name, description, photo_path, price, sale_price, stock, low_at, option_label, options: [{ id, name, price, sale_price, stock }] }
 -- With choices, price, sale_price and stock come from them. A stock left out (null) stays as it is; anything new needs one.
 -- A description left out stays as it is (an empty one removes it).
 -- A choice left out of the list is removed (orders keep its name). Returns the product's id.
@@ -1786,7 +1780,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_shop uuid := public.my_shop_id(); v public.products; v_opts jsonb := coalesce(nullif(p->'options', 'null'::jsonb), '[]'::jsonb); o jsonb;
   v_name text := trim(coalesce(p->>'name', '')); v_photo text := trim(coalesce(p->>'photo_path', ''));
-  v_label text := trim(coalesce(p->>'option_label', '')); v_price int; v_sale int; v_stock int; v_low int; v_desc text; v_make int;
+  v_label text := trim(coalesce(p->>'option_label', '')); v_price int; v_sale int; v_stock int; v_low int; v_desc text;
   v_oname text; v_oprice int; v_osale int; v_ostock int; v_oid uuid; v_seen text[] := '{}'; v_keep uuid[]; i int := 0;
   UUID_RE constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 begin
@@ -1799,8 +1793,6 @@ begin
   if char_length(v_name) > 60 then raise exception 'Shorten the name to 60 letters or fewer.'; end if;
   v_desc := case when p ? 'description' then trim(coalesce(p->>'description', '')) else coalesce(v.description, '') end;
   if char_length(v_desc) > 300 then raise exception 'Shorten the description to 300 letters or fewer.'; end if;
-  v_make := case when p ? 'make_days' then public.json_int(p->'make_days') else v.make_days end;
-  if v_make is not null and v_make not between 1 and 30 then raise exception 'Made to order: enter from 1 to 30 days.'; end if;
   if v_photo = '' then v_photo := coalesce(v.photo_path, ''); end if;
   if v_photo = '' then raise exception 'Add a photo. Customers want to see what they''re buying.'; end if;
   if v_photo is distinct from v.photo_path and (split_part(v_photo, '/', 1) <> v_shop::text or char_length(v_photo) not between 5 and 200) then
@@ -1831,10 +1823,10 @@ begin
   end if;
 
   if p_product is null then
-    insert into public.products (shop_id, name, description, price, sale_price, stock, low_at, photo_path, option_label, make_days)
-    values (v_shop, v_name, v_desc, v_price, v_sale, v_stock, v_low, v_photo, v_label, v_make) returning * into v;
+    insert into public.products (shop_id, name, description, price, sale_price, stock, low_at, photo_path, option_label)
+    values (v_shop, v_name, v_desc, v_price, v_sale, v_stock, v_low, v_photo, v_label) returning * into v;
   else
-    update public.products set name = v_name, description = v_desc, make_days = v_make, photo_path = v_photo, low_at = v_low, option_label = v_label, sale_price = v_sale,
+    update public.products set name = v_name, description = v_desc, photo_path = v_photo, low_at = v_low, option_label = v_label, sale_price = v_sale,
       price = case when jsonb_array_length(v_opts) = 0 then v_price else price end,
       stock = case when jsonb_array_length(v_opts) = 0 then coalesce(v_stock, stock) else stock end
     where id = v.id returning * into v;
@@ -2149,8 +2141,8 @@ begin
     where o.customer_says_paid and o.status in ('awaiting', 'part') and o.customer_says_paid_at < now() - interval '1 day' group by s.id
     union all
     select jsonb_build_object('kind', 'not_sent', 'level', 1, 'shop_id', s.id, 'shop', s.name, 'slug', s.slug, 'whatsapp', s.whatsapp, 'since', min(o.paid_at),
-      'text', count(*) || case when count(*) = 1 then ' paid order hasn''t' else ' paid orders haven''t' end || ' been sent, 2 days or less before it''s cancelled')
-    from public.orders o join public.shops s on s.id = o.shop_id where o.status = 'paid' and o.paid_at < now() - make_interval(days => public.send_days(o.make_days) - 2) group by s.id
+      'text', count(*) || case when count(*) = 1 then ' paid order hasn''t' else ' paid orders haven''t' end || ' been sent after 3 days')
+    from public.orders o join public.shops s on s.id = o.shop_id where o.status = 'paid' and o.paid_at < now() - interval '3 days' group by s.id
     union all
     select jsonb_build_object('kind', 'not_delivered', 'level', 2, 'shop_id', s.id, 'shop', s.name, 'slug', s.slug, 'whatsapp', s.whatsapp, 'since', min(o.paid_at),
       'text', count(*) || case when count(*) = 1 then ' order is' else ' orders are' end || ' marked on its way but not delivered a week after payment')
@@ -2413,7 +2405,7 @@ begin
       from generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') w),
     'products', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'price', p.price, 'sale_price', p.sale_price, 'stock', p.stock, 'active', p.active,
         'hidden_by_admin', p.hidden_by_admin, 'hidden_reason', p.hidden_reason, 'photo_path', p.photo_path, 'created_at', p.created_at, 'option_label', p.option_label,
-        'description', p.description, 'make_days', p.make_days,
+        'description', p.description,
         'options', (select coalesce(jsonb_agg(jsonb_build_object('name', o.name, 'price', o.price, 'sale_price', o.sale_price, 'stock', o.stock) order by o.sort_order), '[]'::jsonb)
           from public.product_options o where o.product_id = p.id)) order by p.created_at desc), '[]'::jsonb) from public.products p where p.shop_id = s.id),
     'reports', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'reason', r.reason, 'contact', r.contact, 'created_at', r.created_at, 'resolved_at', r.resolved_at, 'resolved_note', r.resolved_note)
@@ -4689,13 +4681,8 @@ $$;
 
 
 
--- How many days a paid delivery order has to go out: 5, or for made-to-order items the days to make them plus 2.
-create or replace function public.send_days(p_make int) returns int language sql immutable as $$
-  select greatest(5, coalesce(p_make, 0) + 2);
-$$;
-
--- Every 10 minutes (cron below): paid delivery orders that haven't gone out (warned 2 days before, cancelled and refunded
--- after send_days: 5 days, longer for made-to-order), and couriers that haven't picked up a day after booking.
+-- Every 10 minutes (cron below): paid delivery orders that haven't gone out (warned at 3 days, cancelled and refunded at
+-- 5), and couriers that haven't picked up a day after booking.
 create or replace function public.money_tidy() returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; v_back int;
@@ -4703,27 +4690,27 @@ begin
   perform set_config('shopdesk.system', 'on', true);
   for r in
     select o.id, o.late_warned_at, s.owner_id, public.order_code(s.order_prefix, o.id) as code, greatest(o.paid_at, coalesce(o.back_at, o.paid_at)) as since,
-      o.courier_spent as spent, public.send_days(o.make_days) as days
+      o.courier_spent as spent
     from public.orders o join public.shops s on s.id = o.shop_id
     where o.status = 'paid' and o.mode = 'delivery' and o.paid_at is not null
-      and greatest(o.paid_at, coalesce(o.back_at, o.paid_at)) < now() - make_interval(days => public.send_days(o.make_days) - 2)
+      and greatest(o.paid_at, coalesce(o.back_at, o.paid_at)) < now() - interval '3 days'
       and not exists (select 1 from public.shipments sh where sh.order_id = o.id)
       and public.order_refund_room(o.id) > 0
       and not exists (select 1 from public.payments pm where pm.order_id = o.id and pm.method <> 'online')
   loop
-    if r.since < now() - make_interval(days => r.days) then
+    if r.since < now() - interval '5 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
       -- delivery money already spent on a courier that brought it back doesn't go back
-      v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in ' || r.days || ' days');
-      perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within ' || r.days || ' days. ' || public.naira(v_back)
+      v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 5 days');
+      perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 5 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');
       insert into public.audit_log (actor, action, shop_id, detail)
-      select null, 'auto_cancel', o.shop_id, left(r.code || ': paid but not sent in ' || r.days || ' days. Cancelled and ' || public.naira(v_back) || ' refunded.', 300)
+      select null, 'auto_cancel', o.shop_id, left(r.code || ': paid but not sent in 5 days. Cancelled and ' || public.naira(v_back) || ' refunded.', 300)
       from public.orders o where o.id = r.id;
       n := n + 1;
     elsif r.late_warned_at is null or r.late_warned_at < r.since then
-      perform public.notify(r.owner_id, r.id, 'late', 'Send ' || r.code || ' now', 'It''s paid. Send it by ' || public.lagos_time(r.since + make_interval(days => r.days))
+      perform public.notify(r.owner_id, r.id, 'late', 'Send ' || r.code || ' now', 'It''s paid. Send it by ' || public.lagos_time(r.since + interval '5 days')
         || ', or it''s cancelled and the customer refunded.', '/?order=' || r.id || '#orders');
       update public.orders set late_warned_at = now() where id = r.id;
       n := n + 1;

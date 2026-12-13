@@ -70,8 +70,8 @@ export function PrivacyPage() {
             transfer receipt, or your page pauses until you do.
           </li>
           <li>
-            Once an order is paid it can't be cancelled. Send a paid delivery order within 5 days (made to order: the days you set plus 2): one
-            paid online and not sent by then is cancelled and the customer refunded.
+            Once an order is paid it can't be cancelled. Send a paid delivery order within 5 days: one paid online
+            and not sent by then is cancelled and the customer refunded.
           </li>
           <li>Tell customers why you cancel an unpaid order.</li>
           <li>Be respectful in chat. No insults, threats or pressure.</li>

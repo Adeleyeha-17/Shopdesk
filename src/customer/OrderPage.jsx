@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/database.js";
 import { naira } from "../lib/money.js";
-import { whenText, atText, dayOf, DAY } from "../lib/dates.js";
+import { whenText, atText } from "../lib/dates.js";
 import { copyText, errText, telLink } from "../lib/helpers.js";
 import { kick } from "../lib/alerts.js";
 import { useInbox, InboxToast } from "./inbox.jsx";
@@ -442,18 +442,7 @@ export function OrderPage({ token }) {
   const steps = [
     { title: "Order placed", at: o.created_at },
     { title: `Confirmed by ${o.shop.name}`, at: o.confirmed_at },
-    {
-      title: "Payment confirmed",
-      at: o.paid_at,
-      // made to order: the shop makes it after payment
-      extra: o.make_days
-        ? o.paid_at && !o.out_at && o.status !== "cancelled"
-          ? `made to order · ready by ${dayOf(Date.parse(o.paid_at) + o.make_days * DAY)}`
-          : o.paid_at
-            ? ""
-            : `then ${o.make_days} days to make it`
-        : "",
-    },
+    { title: "Payment confirmed", at: o.paid_at },
     {
       title: pickup ? "Ready for pick-up" : "On the way",
       at: o.out_at,

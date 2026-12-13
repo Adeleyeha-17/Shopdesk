@@ -39,9 +39,7 @@ export function ProductForm({ shop, product, onDone, onCancel }) {
     stock: p && !options(p).length ? str(p.stock) : '',
     low: p ? str(p.low_at) : '',
     label: (p && p.option_label) || 'Size',
-    make: p && p.make_days ? str(p.make_days) : '',
   }));
-  const [made, setMade] = useState(() => !!(p && p.make_days)); // made to order: ready a set number of days after payment
   const [sizes, setSizes] = useState(() => !!p && options(p).length > 0);
   const [descOpen, setDescOpen] = useState(() => !!(p && p.description)); // the box shows once there's something to say
   const [rows, setRows] = useState(() =>
@@ -91,7 +89,6 @@ export function ProductForm({ shop, product, onDone, onCancel }) {
     if (!v.name.trim()) return 'Give the product a name.';
     if (v.name.trim().length > 60) return 'Shorten the name to 60 letters or fewer.';
     if (v.desc.trim().length > 300) return 'Shorten the description to 300 letters or fewer.';
-    if (made && !(num(v.make) >= 1 && num(v.make) <= 30)) return 'Made to order: enter from 1 to 30 days.';
     if (!sizes) {
       const price = num(v.price),
         sale = num(v.sale);
@@ -148,7 +145,6 @@ export function ProductForm({ shop, product, onDone, onCancel }) {
       name: v.name.trim(),
       description: v.desc.trim(),
       low_at: num(v.low) == null ? (p ? p.low_at : 2) : num(v.low),
-      make_days: made ? num(v.make) : null,
       ...(path ? { photo_path: path } : {}),
     };
     if (sizes) {
@@ -357,35 +353,6 @@ export function ProductForm({ shop, product, onDone, onCancel }) {
           placeholder="e.g. 3"
         />
       </div>
-      <div className="choices" role="radiogroup" aria-label="When it's ready">
-        <button className="choice" role="radio" aria-checked={!made} onClick={() => setMade(false)}>
-          <strong>Ready now</strong>
-          <span>You have it, and send it within 5 days of payment</span>
-          <i aria-hidden="true" />
-        </button>
-        <button className="choice" role="radio" aria-checked={made} onClick={() => setMade(true)}>
-          <strong>Made to order</strong>
-          <span>You make it after the customer pays</span>
-          <i aria-hidden="true" />
-        </button>
-      </div>
-      {made && (
-        <div className="field">
-          <label htmlFor={'pMake-' + fid}>Ready in how many days?</label>
-          <input
-            id={'pMake-' + fid}
-            inputMode="numeric"
-            value={v.make}
-            onChange={(e) => set('make')(e.target.value)}
-            placeholder="e.g. 10"
-          />
-          <span className="sub">
-            {num(v.make) >= 1 && num(v.make) <= 30
-              ? `Customers see "ready in ${num(v.make)} days" before they pay. Send it within ${Math.max(5, num(v.make) + 2)} days of payment.`
-              : 'Customers see this before they pay. Up to 30 days.'}
-          </span>
-        </div>
-      )}
       {err && <p className="err">{err}</p>}
       <div className="btns">
         <button className="btn" onClick={save} disabled={busy}>

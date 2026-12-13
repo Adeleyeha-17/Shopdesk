@@ -1490,9 +1490,7 @@ const RPC = {
       };
       S.products.push(v);
     }
-    const make = 'make_days' in p ? (p.make_days == null || p.make_days === '' ? null : Number(p.make_days)) : v.make_days ?? null;
-    if (make != null && !(Number.isInteger(make) && make >= 1 && make <= 30)) fail('Made to order: enter from 1 to 30 days.');
-    Object.assign(v, { name, description, photo_path: photo, low_at: low, option_label: label, sale_price: sale, make_days: make });
+    Object.assign(v, { name, description, photo_path: photo, low_at: low, option_label: label, sale_price: sale });
     if (!opts.length) {
       v.price = price;
       if (stock != null) v.stock = stock;
@@ -1700,7 +1698,6 @@ const RPC = {
           photo_path: p.photo_path,
           option_label: p.option_label || '',
           description: p.description || '',
-          make_days: p.make_days ?? null,
           options: optionsOf(p).map((o) => ({
             id: o.id,
             name: o.name,
@@ -1835,7 +1832,6 @@ const RPC = {
         photo_path: p.photo_path,
       });
       o.items_total += pay * qty;
-      if (p.make_days) o.make_days = Math.max(o.make_days || 0, p.make_days);
     });
     if (String(c.coupon || '').trim()) {
       const cp = couponFor(s, c.coupon, o.items_total, uid());
@@ -2367,7 +2363,6 @@ const RPC = {
       paid_at: o.paid_at,
       out_at: o.out_at,
       deliver_by: o.deliver_by,
-      make_days: o.make_days ?? null,
       received_at: o.received_at,
       received_by: o.received_by,
       done_at: o.done_at,
