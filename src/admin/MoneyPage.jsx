@@ -107,6 +107,18 @@ export function MoneyPage({ say }) {
     }
     setChecking(false);
   }
+  // the shop sent what it owes by transfer: type what came in
+  async function gotTransfer(x) {
+    const total = debts.filter((y) => y.shop_id === x.shop_id).reduce((t, y) => t + y.left, 0);
+    const typed = window.prompt(`How much did ${x.shop} send? (owes ${naira(total)})`, String(total));
+    if (typed == null) return;
+    const amt = Math.round(Number(String(typed).replace(/[^0-9.]/g, "")));
+    const { data, error } = await supabase.rpc("admin_debt_paid", { p_shop: x.shop_id, p_amount: amt });
+    if (error) return setErr(errText(error));
+    const fresh = await supabase.rpc("admin_shop_debts");
+    setDebts(fresh.data || []);
+    say(data > 0 ? `${x.shop} still owes ${naira(data)}.` : `${x.shop} owes nothing now.`);
+  }
   async function forgive(x) {
     const { error } = await supabase.rpc("admin_forgive_debt", { p_id: x.id });
     if (error) return setErr(errText(error));
@@ -246,8 +258,12 @@ export function MoneyPage({ say }) {
               <div className="row" key={x.id}>
                 <span>
                   <strong>{x.shop}</strong> · {x.reason} · {dayOf(x.at)}
+                  {x.reminded ? ` · reminded ${dayOf(x.reminded)}` : ""}
                 </span>
                 <span className="num">{naira(x.left)}</span>
+                <button className="btn small ghost" onClick={() => gotTransfer(x)}>
+                  Got a transfer
+                </button>
                 <button className="btn small ghost" onClick={() => forgive(x)}>
                   Forgive
                 </button>

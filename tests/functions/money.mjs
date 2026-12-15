@@ -457,6 +457,24 @@ check('the bank’s name is checked against the name the shop gave and the name 
   ada?.ok === true && ada.bank_name === 'ADA OKAFOR' && ada.account === '••••5678' && edge?.ok === false && edge.bank_name === null, r.shops);
 await sql`delete from shops where slug = 'adashop'`;
 
+// a shop pays off what it owes ShopDesk, online
+await sql`update shops set pay_test = true where id = ${shop.id}`;
+await sql`insert into shop_debts (shop_id, amount, reason) values (${shop.id}, 2500, 'test debt')`;
+const [{ n: owedNow }] = await sql`select shop_debt_left(${shop.id}) as n`;
+mark = calls.length;
+r = await post({ action: 'paydebt' }, 'shop');
+const di = calls.slice(mark).filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
+check('a shop pays what it owes online: all of it goes to ShopDesk (no split), and it comes back to its dashboard',
+  r.url && /^SDDEBT-/.test(r.reference) && di?.amount === owedNow * 100 && !di.subaccount && !di.transaction_charge && /\/\?debt=SDD/.test(di.callback_url || ''), { r, di });
+const debtRef = r.reference;
+paidKobo = owedNow * 100;
+r = await post({ action: 'check', reference: debtRef }, 'shop');
+const [{ n: owedAfter }] = await sql`select shop_debt_left(${shop.id}) as n`;
+check('… once the gateway says paid, the shop owes nothing', r.paid === true && r.left === 0 && owedAfter === 0, { r, owedAfter });
+r = await post({ action: 'paydebt' }, 'shop');
+check('… and owing nothing, no payment starts', /owe nothing/i.test(r.error || ''), r);
+await sql`update shops set pay_test = false where id = ${shop.id}`;
+
 await sql.begin(async (tx) => { await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`; await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`; });
 await sql.end();
 console.log(fails ? fails + ' failed' : 'all passed');

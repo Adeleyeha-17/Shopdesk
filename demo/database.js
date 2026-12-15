@@ -2045,6 +2045,12 @@ const RPC = {
     const s = S.shops.find((x) => x.slug === p_slug);
     return s ? { online: !S.money_off && s.bank !== 'Other bank', service: SERVICE, fee_by: 'customer' } : null;
   },
+  // what the shop owes ShopDesk for refunds ShopDesk made for it (none in the demo unless S.debts is set)
+  my_shop_debt: () => {
+    const s = myShop();
+    const list = (S.debts || []).filter((d) => s && d.shop_id === s.id && d.left > 0);
+    return { left: list.reduce((t, d) => t + d.left, 0), items: list.map((d) => ({ amount: d.left, reason: d.reason, at: d.at })) };
+  },
   money_switches: () => (S.money_off ? { online: false, delivery: false, fee_by: 'customer' } : { online: true, delivery: true, fee_by: 'customer' }),
   order_money: ({ p_token }) => {
     const o = S.orders.find((x) => x.public_token === p_token);

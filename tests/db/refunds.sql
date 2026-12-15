@@ -220,3 +220,37 @@ reset role; select status from refunds where order_id = :o3;
 set role anon; select r->>'amount' || '|' || (r->>'status') from jsonb_array_elements(order_money(:'t2')->'refunds') r;
 reset role;
 update settings set online_pay_on = false where id = 1;
+\echo R14 a shop that owes and has had nothing taken off its sales for 14 days is reminded, and the admin told (expect the shop alert, the admin alert):
+select id as rshop from shops where owner_id = 'd9000000-0000-4000-8000-000000000001' \gset
+select shop_debt_left(:'rshop') > 0 as owes;
+update shop_debts set created_at = now() - interval '15 days' where shop_id = :'rshop';
+update online_payments set paid_at = now() - interval '15 days' where shop_id = :'rshop' and debt_part > 0;
+select money_tidy() \g /dev/null
+select title || '|' || body from notifications where user_id = 'd9000000-0000-4000-8000-000000000001' and kind = 'debt_due';
+select title from notifications where user_id = 'd9000000-0000-4000-8000-000000000009' and kind = 'debt_due';
+\echo R14a not again within 7 days (expect 1):
+select money_tidy() \g /dev/null
+select count(*) from notifications where user_id = 'd9000000-0000-4000-8000-000000000001' and kind = 'debt_due';
+\echo R14b the shop pays it off online: it clears oldest first, the shop hears, and the reminder stops (expect paid, left 0, the shop alert, 0):
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select (money_start_debt_payment('SDDTEST-0001')->>'amount')::int as owed \gset
+set request.jwt.claim.sub = '';
+select money_debt_paid('SDDTEST-0001', :owed * 100)->>'left' as left;
+select money_debt_paid('SDDTEST-0001', :owed * 100)->>'already' as again;
+select shop_debt_left(:'rshop');
+select title || '|' || body from notifications where user_id = 'd9000000-0000-4000-8000-000000000001' and kind = 'debt_paid';
+select count(*) from shop_debts where shop_id = :'rshop' and cleared_at is null;
+\echo R14c owing nothing, no payment starts (expect the error):
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select money_start_debt_payment('SDDTEST-0002');
+set request.jwt.claim.sub = '';
+\echo R14d the admin records a transfer: part of it, then too much is refused, then the rest (expect 1500, the error, 0):
+insert into shop_debts (shop_id, amount, reason) values (:'rshop', 4000, 'test debt');
+set role authenticated; set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000009';
+select admin_debt_paid(:'rshop', 2500);
+select admin_debt_paid(:'rshop', 5000);
+select admin_debt_paid(:'rshop', 1500);
+\echo R14e a shop does not record its own transfer (expect Not allowed):
+set request.jwt.claim.sub = 'd9000000-0000-4000-8000-000000000001';
+select admin_debt_paid(:'rshop', 100);
+reset role; set request.jwt.claim.sub = '';

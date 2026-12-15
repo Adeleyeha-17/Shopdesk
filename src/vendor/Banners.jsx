@@ -6,6 +6,7 @@ import { naira } from '../lib/money.js';
 import { atText } from '../lib/dates.js';
 import { RefundSent, refundLine } from './RefundSent.jsx';
 import { orderCode } from '../lib/helpers.js';
+import { money } from '../lib/moneyApi.js';
 
 export function StatusBanner({ shop, reloadShop, openDesk }) {
   if (shop.status === 'active') return null;
@@ -57,23 +58,49 @@ export function StatusBanner({ shop, reloadShop, openDesk }) {
 
 // What the shop owes ShopDesk for refunds ShopDesk sent back for it: it comes off the next online sales, and until then
 // its customers pay online only. Loaded again whenever the orders change.
+// The shop can also pay it off now, online; coming back from the payment page (?debt=…) checks the payment.
 export function DebtBanner({ orders }) {
   const [debt, setDebt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
   useEffect(() => {
     let on = true;
-    supabase.rpc('my_shop_debt').then(({ data }) => on && setDebt(data || null));
+    const ref = new URLSearchParams(window.location.search).get('debt');
+    const load = () => supabase.rpc('my_shop_debt').then(({ data }) => on && setDebt(data || null));
+    if (ref) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      money('check', { reference: ref })
+        .then((r) => on && setNote(r.paid ? 'Payment received. Thank you.' : 'Your payment hasn’t come through yet. It clears by itself once it does.'))
+        .catch((e) => on && setNote(e.message))
+        .finally(load);
+    } else load();
     return () => {
       on = false;
     };
   }, [orders]);
-  if (!debt || !(debt.left > 0)) return null;
+  async function pay() {
+    setBusy(true);
+    setNote('');
+    try {
+      window.location.href = (await money('paydebt')).url;
+    } catch (e) {
+      setNote(e.message);
+      setBusy(false);
+    }
+  }
+  if (!debt || !(debt.left > 0)) return note ? <div className="banner notice"><strong>{note}</strong></div> : null;
   return (
     <div className="banner">
-      <strong>{naira(debt.left)} comes off your next online sales</strong>
+      <strong>You owe ShopDesk {naira(debt.left)}</strong>
       <span>
-        ShopDesk refunded your customer{debt.items && debt.items.length > 1 ? 's' : ''} for you. Until it's cleared, your
-        customers pay online only, and it comes off each payment before the rest reaches your bank.
+        ShopDesk refunded your customer{debt.items && debt.items.length > 1 ? 's' : ''} for you. It comes off your next
+        online sales before the rest reaches your bank, and until it's cleared your customers pay online only. Pay it now to
+        clear it at once.
       </span>
+      {note && <span>{note}</span>}
+      <button className="btn small" style={{ marginTop: 8 }} onClick={pay} disabled={busy}>
+        {busy ? 'Opening…' : `Pay ${naira(debt.left)} now`}
+      </button>
     </div>
   );
 }

@@ -97,3 +97,26 @@ Refund failed: check it
 due
 R13 the customer order page shows the refund (expect 5000|done):
 5000|done
+R14 a shop that owes and has had nothing taken off its sales for 14 days is reminded, and the admin told (expect the shop alert, the admin alert):
+t
+You owe ShopDesk ₦13,500|No online sale has paid it off in 14 days. Pay it now from your dashboard, or it keeps coming off your next online sales.
+Owed ₦13,500 · Kicks Corner
+R14a not again within 7 days (expect 1):
+1
+R14b the shop pays it off online: it clears oldest first, the shop hears, and the reminder stops (expect paid, left 0, the shop alert, 0):
+0
+true
+0
+Payment received|₦13,500 received. You owe nothing now, and your customers can pay you directly again.
+0
+R14c owing nothing, no payment starts (expect the error):
+psql:refunds.sql:245: ERROR:  You owe nothing.
+CONTEXT:  PL/pgSQL function money_start_debt_payment(text) line N at RAISE
+R14d the admin records a transfer: part of it, then too much is refused, then the rest (expect 1500, the error, 0):
+1500
+psql:refunds.sql:251: ERROR:  That is more than the shop owes (₦1,500).
+CONTEXT:  PL/pgSQL function admin_debt_paid(uuid,integer) line N at RAISE
+0
+R14e a shop does not record its own transfer (expect Not allowed):
+psql:refunds.sql:255: ERROR:  Not allowed.
+CONTEXT:  PL/pgSQL function admin_debt_paid(uuid,integer) line N at RAISE

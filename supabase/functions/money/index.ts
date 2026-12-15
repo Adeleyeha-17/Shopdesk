@@ -677,6 +677,26 @@ export async function confirmPayment(sql, api, ref) {
   return { paid: true, order_id: r.order_id };
 }
 
+// A shop paying off what it owes (reference SDDEBT-…): checked with the gateway, then it comes off the debt. Safe to run more than once.
+export async function confirmDebtPayment(sql, api, ref) {
+  const p = (await sql`select provider, status from public.debt_payments where reference = ${ref}`)[0];
+  if (!p) return { paid: false, status: 'unknown' };
+  if (p.status === 'paid') return { paid: true };
+  let v;
+  try {
+    v = await GATE[p.provider || 'paystack'].verify(api, ref);
+  } catch (e) {
+    if (e instanceof Say) throw e;
+    if (e.http === 404 || e.http === 400) return { paid: false, status: 'unknown' };
+    throw say('Couldn’t check the payment yet. Refresh in a moment.');
+  }
+  if (!v.kobo) return { paid: false, status: v.status || 'unknown' };
+  if (v.id) await sql`update public.debt_payments set gateway_id = ${v.id} where reference = ${ref} and gateway_id is null`;
+  const r = (await sql`select public.money_debt_paid(${ref}, ${v.kobo}::bigint) as r`)[0].r;
+  return { paid: true, left: r.left };
+}
+const isDebtRef = (ref) => /^SDDEBT-[A-Z0-9-]{6,34}$/.test(ref);
+
 // Money that has to go back to the customer goes back through the gateway that took it. If that fails, you're alerted.
 export async function refund(sql, api, ref) {
   const p = (await sql`select * from public.online_payments where reference = ${ref}`)[0];
@@ -881,8 +901,34 @@ const ACTIONS = {
     return startFirst(sql, api, r, '/pay/' + pay, ref, ways, body.how);
   },
 
+  // A shop pays off everything it owes ShopDesk. The whole payment stays with ShopDesk (no split), and the gateways are
+  // tried in Admin's order like a customer's payment.
+  async paydebt({ sql, api, uid, body }) {
+    if (!uid) throw say('Sign in again.');
+    const t = (await sql`select s.pay_test, st.pay_gateways from public.shops s cross join public.settings st where s.owner_id = ${uid}::uuid and st.id = 1`)[0];
+    if (!t) throw say('Shop not found.');
+    const picked = GATEWAYS.filter((g) => (t.pay_gateways || ['paystack']).includes(g));
+    const ways = picked.filter((g) => api.modeOf(g) && (!api.testMode(g) || t.pay_test));
+    if (!ways.length) throw say('Paying online isn’t on yet. Message ShopDesk to pay by transfer.');
+    const ref = 'SDDEBT-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+    const d = await asUser(sql, uid, (tx) => one(tx`select public.money_start_debt_payment(${ref}) as r`));
+    // delivery_part = the whole amount: nothing is the shop's share, so no gateway splits it
+    const r = { amount: d.amount, delivery_part: d.amount, debt_part: 0, fee: 0, service: 0, email: d.email, shop: d.shop, order_id: 'debt', how: body.how || null };
+    for (let i = 0; i < ways.length; i++) {
+      try {
+        await sql`update public.debt_payments set provider = ${ways[i]} where reference = ${ref}`;
+        const st = await GATE[ways[i]].start(sql, api, r, '/?debt=' + ref, ref);
+        return { url: st.url, reference: ref };
+      } catch (e) {
+        console.error(ways[i] + ' debt start: ' + String(e.detail || e.body?.message || e.message || e).slice(0, 200));
+        if (i === ways.length - 1) throw say('Paying online isn’t working right now. Try again in a few minutes.');
+      }
+    }
+  },
+
   async check({ sql, api, body }) {
     const ref = String(body.reference || '');
+    if (isDebtRef(ref)) return confirmDebtPayment(sql, api, ref);
     if (!/^SD[A-Z0-9-]{6,40}$/.test(ref)) return { paid: false, status: 'unknown' };
     const known = (await sql`select status from public.online_payments where reference = ${ref}`)[0];
     if (!known) return { paid: false, status: 'unknown' };
@@ -964,7 +1010,7 @@ async function paystackHook(req, sql, api) {
   const ref = ev?.data?.reference;
   if (ev?.event === 'charge.success' && typeof ref === 'string' && ref.startsWith('SD')) {
     try {
-      await confirmPayment(sql, api, ref);
+      await (isDebtRef(ref) ? confirmDebtPayment(sql, api, ref) : confirmPayment(sql, api, ref));
     } catch (e) {
       console.error('paystack hook ' + ref + ': ' + e.message);
     }
@@ -986,7 +1032,17 @@ async function gatewayHook(req, sql, api, via) {
     return json({ ok: true });
   }
   const ref = via === 'monnify' ? ev?.eventData?.paymentReference : ev?.data?.tx_ref || ev?.txRef;
-  if (typeof ref === 'string' && /^SD[A-Z0-9-]{6,40}$/.test(ref)) {
+  if (typeof ref === 'string' && isDebtRef(ref)) {
+    const known = (await sql`select provider, status from public.debt_payments where reference = ${ref}`)[0];
+    if (known && known.provider === via && known.status !== 'paid') {
+      try {
+        await confirmDebtPayment(sql, api, ref);
+      } catch (e) {
+        console.error(via + ' hook ' + ref + ': ' + e.message);
+        return json({ error: 'try again' }, 503);
+      }
+    }
+  } else if (typeof ref === 'string' && /^SD[A-Z0-9-]{6,40}$/.test(ref)) {
     const known = (await sql`select provider, status from public.online_payments where reference = ${ref}`)[0];
     if (known && known.provider === via && known.status !== 'paid') {
       try {
