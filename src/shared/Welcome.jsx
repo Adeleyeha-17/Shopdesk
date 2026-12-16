@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SignIn } from './SignIn.jsx';
-import { VendorFrame } from '../vendor/VendorFrame.jsx';
+import { KindIcon } from './Steps.jsx';
+import { KINDS } from './kinds.js';
 
 const KEY = 'shopdesk-start';
 export function getStart() {
@@ -73,41 +74,44 @@ export function Welcome({ signedIn = false, email = '', onPick }) {
   };
   if (step !== 'choose') {
     const words = {
-      shop: ['Open your shop', 'Enter your email. We’ll send you a code to start.'],
-      customer: ['Join as a customer', 'Enter your email. We’ll send you a code to start.'],
+      shop: ['Open your shop', 'Take orders, get paid and deliver. It’s free to start.'],
+      customer: ['Shop from people you trust', 'Order, pay safely and track delivery, all in one place.'],
       signin: ['Sign in', 'Use the email you joined with.'],
     }[step];
+    const hero = step === 'customer' && (
+      <div className="su-hero" aria-hidden="true">
+        {KINDS.slice(0, 3).map((x) => (
+          <b key={x.k}>
+            <i>
+              <KindIcon d={x.d} />
+            </i>
+            {x.k}
+          </b>
+        ))}
+      </div>
+    );
     return (
-      <VendorFrame
-        right={
-          <button
-            className="linkbtn"
-            onClick={() => {
-              setStart('');
-              setStep('choose');
-            }}
-          >
-            Back
-          </button>
+      <SignIn
+        title={words[0]}
+        note={words[1]}
+        path="/"
+        full={{
+          hero,
+          onBack: () => {
+            setStart('');
+            setStep('choose');
+          },
+        }}
+        footer={
+          <p className="su-fine">
+            By continuing you agree to the <a href="/terms">Terms</a> and the{' '}
+            <a href={step === 'customer' ? '/privacy' : '/privacy#rules'}>
+              {step === 'customer' ? 'privacy notice' : 'shop rules'}
+            </a>
+            .
+          </p>
         }
-      >
-        <SignIn
-          title={words[0]}
-          note={words[1]}
-          path="/"
-          footer={
-            <div className="signin-foot">
-              <p className="fine">
-                By continuing you agree to the <a href="/terms">Terms of Use</a> and the{' '}
-                <a href={step === 'customer' ? '/privacy' : '/privacy#rules'}>
-                  {step === 'customer' ? 'privacy notice' : 'shop rules'}
-                </a>
-                .
-              </p>
-            </div>
-          }
-        />
-      </VendorFrame>
+      />
     );
   }
   return (

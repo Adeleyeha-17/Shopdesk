@@ -3,6 +3,7 @@ import { supabase } from '../lib/database.js';
 import { photoUrl } from '../lib/photos.js';
 import { AreaPicker } from './AreaPicker.jsx';
 import { LAGOS, areaIn } from './areas.js';
+import { liked, savedLikes } from '../shared/kinds.js';
 
 const KEY = 'shopdesk-area';
 export function savedArea() {
@@ -105,15 +106,20 @@ export function NearYou({ skip = [], heading = 'h2', uid = null }) {
         .eq('user_id', uid)
         .then(() => {});
   }
+  const likes = useMemo(savedLikes, []);
   const groups = useMemo(() => {
     if (!shops) return [];
     const words = find.trim().toLowerCase();
     const list = shops
       .filter((s) => !skip.includes(s.slug))
       .filter((s) => !words || (s.name + ' ' + s.sells + ' ' + s.location).toLowerCase().includes(words))
+      .map((s) => ({ ...s, liked: likes.length && liked(s.name + ' ' + s.sells, likes) ? 1 : 0 }))
       .sort(
         (a, b) =>
-          (b.ratings ? 1 : 0) - (a.ratings ? 1 : 0) || (b.rating || 0) - (a.rating || 0) || b.ratings - a.ratings,
+          b.liked - a.liked ||
+          (b.ratings ? 1 : 0) - (a.ratings ? 1 : 0) ||
+          (b.rating || 0) - (a.rating || 0) ||
+          b.ratings - a.ratings,
       );
     if (!area) return [['All shops', list]];
     const here = list.filter((s) => s.area === area);

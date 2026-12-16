@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
+import { Steps } from './Steps.jsx';
 
-export function SignIn({ title, note, path = '/', owner = false, footer = null, compact = false }) {
+export function SignIn({ title, note, path = '/', owner = false, footer = null, compact = false, full = null }) {
   const box = compact ? 'stack-sm' : 'center';
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -72,6 +73,111 @@ export function SignIn({ title, note, path = '/', owner = false, footer = null, 
       );
   }
 
+  const codeInput = (
+    <input
+      id="code"
+      className="code"
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      maxLength={6}
+      value={code}
+      aria-label="6-digit code"
+      onChange={(e) => {
+        const v = e.target.value.replace(/\D/g, '').slice(0, 6);
+        setCode(v);
+        setErr('');
+        if (v.length === 6) verify(null, v);
+      }}
+      autoFocus
+    />
+  );
+  const errLine = err && (
+    <p className="err" role="alert">
+      {err}
+    </p>
+  );
+  if (full && step === 'code')
+    return (
+      <Steps
+        onBack={() => (setStep('email'), setErr(''))}
+        foot={
+          <>
+            {errLine}
+            <button className="btn" disabled={busy || code.length !== 6} onClick={verify}>
+              {busy ? 'Checking…' : 'Continue'}
+            </button>
+          </>
+        }
+      >
+        <h1>Check your email</h1>
+        <p className="lead">
+          We sent a 6-digit code to <strong>{em}</strong>
+        </p>
+        <form onSubmit={verify} className="field">
+          <div className="code-boxes">
+            {Array.from({ length: 6 }, (_, i) => (
+              <i key={i} className={i === code.length ? 'cur' : ''}>
+                {code[i] || ''}
+              </i>
+            ))}
+            {codeInput}
+          </div>
+        </form>
+        <p className="note">
+          Not there? Check spam, or{' '}
+          <button className="linkbtn" onClick={() => send()} disabled={busy || wait > 0}>
+            {wait ? `send again in 0:${String(wait).padStart(2, '0')}` : 'send a new code'}
+          </button>
+        </p>
+      </Steps>
+    );
+  if (full)
+    return (
+      <Steps
+        onBack={full.onBack}
+        foot={
+          <>
+            {errLine}
+            <button className="btn" disabled={busy} onClick={send}>
+              {busy ? 'Sending…' : 'Email me a code'}
+            </button>
+          </>
+        }
+      >
+        {full.hero}
+        <h1>{title}</h1>
+        {note && <p className="lead">{note}</p>}
+        <form onSubmit={send} className="field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="send"
+            value={email}
+            onChange={(e) => (setEmail(e.target.value), setErr(''))}
+            placeholder="yourname@gmail.com"
+          />
+        </form>
+        <p className="su-note">
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          >
+            <path d="M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+          No password. We email you a code.
+        </p>
+        {footer}
+      </Steps>
+    );
   if (step === 'code') {
     return (
       <div className={box}>

@@ -39,16 +39,16 @@ export const OTHER_BANKS = [
 ];
 export const BANKS = [...POPULAR_BANKS, ...OTHER_BANKS, 'Other bank'];
 
-const slugTyping = (s) =>
+export const slugTyping = (s) =>
   String(s || '')
     .toLowerCase()
     .replace(/['’]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+/, '')
     .slice(0, 30);
-const cleanSlug = (s) => String(s || '').replace(/-+$/, '');
+export const cleanSlug = (s) => String(s || '').replace(/-+$/, '');
 
-function useAccountCheck(v, set) {
+export function useAccountCheck(v, set) {
   const [c, setC] = useState({ state: 'idle' });
   const picked = useRef(false);
   const num = String(v.account_number || '').replace(/\D/g, '');
@@ -91,7 +91,7 @@ function useAccountCheck(v, set) {
   return [c, choose, pickBank];
 }
 
-function AccountCheck({ c, choose }) {
+export function AccountCheck({ c, choose }) {
   if (c.state === 'checking') return <span className="field-hint">Checking the account…</span>;
   if (c.state === 'ok')
     return (

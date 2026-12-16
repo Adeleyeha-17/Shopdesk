@@ -612,7 +612,7 @@ await step(
     expect((await tab('Help').getAttribute('aria-current')) === 'page', 'the Help tab is not marked as open');
     await p.locator('.faq summary').first().click();
     expect(
-      (await p.locator('.faq details[open] p').innerText()).includes('Only ever pay to the account on your order'),
+      (await p.locator('.faq details[open] p').innerText()).includes('only to the account shown on your order'),
       'the answer did not open',
     );
     await p.locator('.help-order').first().waitFor();
@@ -676,9 +676,9 @@ await step(
     await see('Personal');
     await tab('Help').click();
     await p.locator('.faq-who button:has-text("Shops")').click();
-    await see('How do I start selling on ShopDesk?');
+    await see('How do I start selling?');
     await p.locator('.faq-who button:has-text("Buyers")').click();
-    await see('How do I pay for my order?');
+    await see('How do I pay?');
     await tab('Orders').click();
   },
 );
@@ -993,33 +993,46 @@ await step(
     await p.locator('button:has-text("Email me a code")').click();
     await p.locator('#code').pressSequentially('123456');
     await p.locator('#sName').waitFor();
+    expect((await p.locator('.su-step').innerText()) === 'Step 1 of 4', 'the steps are not shown');
+    await p.locator('.su-foot button:has-text("Continue")').click();
+    await p.locator('.su-foot .err:has-text("Pick what you sell")').waitFor();
+    await p.locator('.kind:has-text("Fashion")').click();
     await p.locator('#sName').fill('Ada Fabrics');
+    await p.locator('#sSells').fill('Fabrics');
+    await p.locator('#sWa').fill('8000000000');
+    await p.locator('#sLoc').fill('Yaba, Lagos');
+    await p.locator('.su-foot button:has-text("Continue")').click();
+    await p.locator('#sSlug').waitFor();
+    expect((await p.locator('#sSlug').inputValue()) === 'ada-fabrics', 'the link name was not made from the name');
     await p.locator('#sSlug').fill('');
     await p.locator('#sSlug').pressSequentially('ada-fabrics');
     expect(
       (await p.locator('#sSlug').inputValue()) === 'ada-fabrics',
       'the dash in the link name was removed while typing',
     );
+    expect((await p.locator('.shop-preview').innerText()).includes('Ada Fabrics'), 'the shop preview is missing');
+    await p.locator('.su-foot button:has-text("Continue")').click();
     await p.locator('#sNum').fill('0123456789');
-    await p.locator('.acct-ok:has-text("GTBank · ADA OKAFOR")').waitFor();
-    expect((await p.locator('#sBank').inputValue()) === 'GTBank', 'the bank was not filled in from the account number');
-    expect((await p.locator('#sAcct').inputValue()) === 'ADA OKAFOR', 'the account name was not filled in');
-    await p.locator('#sWa').fill('08000000000');
-    await p.locator('#sSells').fill('Fabrics');
-    await p.locator('#sLoc').fill('Yaba, Lagos');
+    await p.locator('.su-bank:has-text("ADA OKAFOR"):has-text("GTBank")').waitFor();
+    await p.locator('.su-foot button:has-text("Continue")').click();
+    await p.locator('.su-foot .err:has-text("shop rules")').waitFor();
+    expect(
+      !(await p.locator('label.agree').innerText()).includes('real goods'),
+      'the rules are repeated in the tick box',
+    );
     await p.locator('label.agree input').check();
-    await p.locator('button:has-text("Next: verify it’s you")').click();
-    // step 2: a photo of their ID before the shop goes for approval; nothing else opens until it is sent
-    const v = p.locator('section.card:has(h2:text-is("A photo of your ID"))');
-    await v.waitFor();
-    expect((await v.innerText()).includes('ADA OKAFOR'), 'the bank account name is not shown');
+    await p.locator('.su-foot button:has-text("Continue")').click();
+    // step 4: a photo of their ID before the shop goes for approval; nothing else opens until it is sent
+    const v = p.locator('.su-page');
+    await v.locator('h1:text-is("Verify it’s you")').waitFor();
+    expect((await v.locator('.id-name').innerText()).includes('ADA OKAFOR'), 'the bank account name is not shown');
     expect(!(await p.locator('nav >> text=Orders').count()), 'the shop app opened before the ID was sent');
     expect(
       await v.locator('button:has-text("Send my shop for approval")').isDisabled(),
       'it can be sent without photos',
     );
-    await v.locator('input[type=file]').setInputFiles(photo);
-    await v.locator('.v-tile.set img').first().waitFor();
+    await v.locator('input[type=file]').first().setInputFiles(photo);
+    await v.locator('.id-photo img').waitFor();
     // strict: the name on the ID must be the bank account's names
     await v.locator('#vName').fill('Ada Grace Okafor');
     await v.locator('.err:has-text("isn’t your bank account name, ADA OKAFOR")').waitFor();
@@ -1028,6 +1041,7 @@ await step(
       'a name that does not match can be sent',
     );
     await v.locator('#vName').fill('Okafor Ada');
+    await v.locator('.su-ok:has-text("Matches your bank account")').waitFor();
     await v.locator('button:has-text("Send my shop for approval")').click();
     await see('Waiting for approval');
   },
@@ -1057,7 +1071,9 @@ await step(
     await p.locator('.area-sheet input[type=search]').fill('yab');
     await p.locator('.area-row:has-text("Yaba")').click();
     await p.locator('.area-sheet').waitFor({ state: 'detached' });
-    await p.locator('.bottom-bar button:has-text("Continue")').click();
+    await p.locator('.su-foot button:has-text("Continue")').click();
+    await p.locator('h1:text-is("What do you shop for?")').waitFor();
+    await p.locator('.su-skip').click();
     await see('Shops near you');
     await see('In Yaba');
     expect((await p.locator('.near-group').first().innerText()).includes('Kemi Wigs'), 'a shop in Yaba is not first');
