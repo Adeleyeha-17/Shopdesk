@@ -837,7 +837,7 @@ await step('a new shop owner can sign up, type a link name with a dash, have the
   await p.locator('#sWa').fill('08000000000');
   await p.locator('#sSells').fill('Fabrics');
   await p.locator('#sLoc').fill('Yaba, Lagos');
-  await p.locator('label.agree').click();
+  await p.locator('label.agree input').check();
   await p.locator('button:has-text("Next: verify it’s you")').click();
   // step 2: a photo of their ID before the shop goes for approval; nothing else opens until it is sent
   const v = p.locator('section.card:has(h2:text-is("A photo of your ID"))');

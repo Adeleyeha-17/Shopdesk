@@ -1,0 +1,35 @@
+F1 a shop that has not accepted the new rules can not add products; after accepting it can (expect error, then 2 t):
+psql:flags.sql:17: ERROR:  Accept the updated shop rules first.
+CONTEXT:  PL/pgSQL function products_rules_check() line N at RAISE
+t
+t
+F2 asking for it back: not for an item that didnt arrive; more than was paid refused; then the customer sees it (expect 2 errors, then return 10000):
+psql:flags.sql:63: ERROR:  You can ask for it back only for a damaged or wrong item.
+CONTEXT:  PL/pgSQL function answer_problem(bigint,text,text,integer,text[]) line N at RAISE
+psql:flags.sql:64: ERROR:  Enter the amount you sent back (up to ₦10,000).
+CONTEXT:  PL/pgSQL function answer_problem(bigint,text,text,integer,text[]) line N at RAISE
+return 10000
+F3 another shop cant mark it back; the shop gets it back and owes the refund in 48 hours (expect error, then sorted 10000 t):
+psql:flags.sql:72: ERROR:  Order not found.
+CONTEXT:  PL/pgSQL function owned_order(bigint) line N at RAISE
+PL/pgSQL function return_got(bigint) line N during statement block local variable initialization
+sorted 10000 true
+F4 the customer keeps it instead: closed, nothing owed, no flag (expect sorted t 0):
+sorted true 0
+F5 the customer wont give it back: ShopDesk decides (expect with_shopdesk shop):
+with_shopdesk shop
+F6 a return not collected in 3 days: the customer is refunded anyway and the shop gets flag 1 (expect sorted 10000, 1, t):
+sorted 10000
+1
+t
+F7 ShopDesk decides two complaints against the shop: flag 2 is the final warning, flag 3 closes the page (expect 2 t, then suspended 3 t):
+2
+t
+suspended 3 true
+F8 the shop sees its flags; deciding the same problem twice doesnt flag twice (expect 3, 3):
+3
+0
+3
+F9 a customer with 3 complaints decided against them in 90 days is blocked (expect f, t):
+f
+t
