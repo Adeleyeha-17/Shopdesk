@@ -95,18 +95,38 @@ function AdminFrame({ children, right }) {
 }
 
 const NAV = [
-  ['overview', 'Overview'],
-  ['attention', 'Needs attention'],
-  ['messages', 'Messages'],
-  ['problems', 'Problems'],
-  ['applications', 'Applications'],
-  ['shops', 'Shops'],
-  ['customers', 'Customers'],
-  ['money', 'Payments & delivery'],
-  ['notices', 'Announcements'],
-  ['reports', 'Reports'],
-  ['records', 'Records'],
-  ['log', 'Log'],
+  [
+    'Today',
+    [
+      ['overview', 'Overview'],
+      ['attention', 'Needs attention'],
+      ['messages', 'Messages'],
+      ['problems', 'Problems'],
+      ['reports', 'Reports'],
+    ],
+  ],
+  [
+    'Shops',
+    [
+      ['applications', 'Applications'],
+      ['shops', 'Shops'],
+      ['customers', 'Customers'],
+    ],
+  ],
+  [
+    'Money',
+    [
+      ['money', 'Payments & delivery'],
+      ['records', 'Records'],
+    ],
+  ],
+  [
+    'Settings',
+    [
+      ['notices', 'Announcements'],
+      ['log', 'Log'],
+    ],
+  ],
 ];
 
 function AdminLayout({ out, email, userId }) {
@@ -189,19 +209,24 @@ function AdminLayout({ out, email, userId }) {
       </header>
       <div className="admin-body">
         <nav className="admin-nav" aria-label="Admin sections">
-          {NAV.map(([key, label]) => (
-            <a
-              key={key}
-              href={'#' + key}
-              className={'navlink' + (page === key || (page === 'shop' && key === 'shops') ? ' on' : '')}
-            >
-              <span>{label}</span>
-              {counts[key] ? (
-                <em className={['attention', 'messages', 'problems', 'reports'].includes(key) ? 'hot' : ''}>
-                  {counts[key]}
-                </em>
-              ) : null}
-            </a>
+          {NAV.map(([group, items]) => (
+            <div className="nav-group" key={group}>
+              <span className="nav-head">{group}</span>
+              {items.map(([key, label]) => (
+                <a
+                  key={key}
+                  href={'#' + key}
+                  className={'navlink' + (page === key || (page === 'shop' && key === 'shops') ? ' on' : '')}
+                >
+                  <span>{label}</span>
+                  {counts[key] ? (
+                    <em className={['attention', 'messages', 'problems', 'reports'].includes(key) ? 'hot' : ''}>
+                      {counts[key]}
+                    </em>
+                  ) : null}
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
         <main className="admin-main">
