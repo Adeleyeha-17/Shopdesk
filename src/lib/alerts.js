@@ -75,7 +75,7 @@ export async function signOut() {
       if (sub) await supabase.rpc('delete_push_sub', { p_endpoint: sub.endpoint });
     }
   } catch (e) {}
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: 'local' });
 }
 
 let installEvent = null;

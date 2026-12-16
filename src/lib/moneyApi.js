@@ -28,9 +28,22 @@ export function useMoneySwitches(shop) {
   return s;
 }
 
-export async function money(action, body = {}) {
+async function call(action, body) {
   const { data, error } = await supabase.functions.invoke('money', { body: { action, ...body } });
   if (error || !data) throw new Error("Couldn't reach ShopDesk. Check your connection and try again.");
+  return data;
+}
+
+export async function money(action, body = {}) {
+  let data = await call(action, body);
+  if (data.signin) {
+    const { data: fresh } = await supabase.auth.refreshSession();
+    if (fresh?.session) data = await call(action, body);
+    if (data.signin) {
+      await supabase.auth.signOut({ scope: 'local' });
+      window.location.reload();
+    }
+  }
   if (data.error) throw new Error(data.error);
   return data;
 }

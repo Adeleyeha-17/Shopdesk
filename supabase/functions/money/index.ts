@@ -760,15 +760,18 @@ async function whoIs(req, env, fetcher) {
   const tok = auth.replace(/^Bearer\s+/i, '');
   const anon = env('SUPABASE_ANON_KEY');
   if (!tok || tok === anon) return null;
+  let r;
   try {
-    const r = await fetcher(env('SUPABASE_URL') + '/auth/v1/user', {
+    r = await fetcher(env('SUPABASE_URL') + '/auth/v1/user', {
       headers: { Authorization: 'Bearer ' + tok, apikey: anon },
     });
-    if (!r.ok) return null;
-    return (await r.json()).id || null;
   } catch (e) {
-    return null;
+    throw say('The connection dropped. Try again.');
   }
+  if (r.status === 401 || r.status === 403)
+    throw Object.assign(say('Your sign-in has ended. Sign in again to carry on.'), { signin: true });
+  if (!r.ok) throw say('The connection dropped. Try again.');
+  return (await r.json()).id || null;
 }
 
 const asUser = (sql, uid, fn) =>
@@ -1105,7 +1108,8 @@ export async function handle(req, sql, opts = {}) {
     const uid = await whoIs(req, env, fetcher);
     return json(await act({ sql, api, uid, body }));
   } catch (e) {
-    if (e instanceof Say || (e?.severity === 'ERROR' && e?.code === 'P0001')) return json({ error: e.message });
+    if (e instanceof Say || (e?.severity === 'ERROR' && e?.code === 'P0001'))
+      return json({ error: e.message, ...(e.signin && { signin: true }) });
     console.error(body.action + ': ' + (e?.stack || e));
     return json({ error: 'Something went wrong. Try again.' });
   }

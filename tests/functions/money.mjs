@@ -808,6 +808,8 @@ r = await post({ action: 'paydebt' }, 'shop');
 check('… and owing nothing, no payment starts', /owe nothing/i.test(r.error || ''), r);
 await sql`update shops set pay_test = false where id = ${shop.id}`;
 
+r = await post({ action: 'pay', token: tok }, 'gone');
+check('a sign-in that has ended is reported as that, so the app can sign the person in again', r.signin === true && /sign-in has ended/.test(r.error || ''), r);
 await sql.begin(async (tx) => {
   await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`;
   await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`;
