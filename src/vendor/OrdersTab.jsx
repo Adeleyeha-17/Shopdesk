@@ -9,7 +9,7 @@ function matches(o, q) {
   if (!text) return true;
   const code = text.match(/^(?:[a-z]{1,3}\s*-?\s*)?#?(\d+)$/);
   if (code) {
-    if (String(o.id) === code[1]) return true;
+    if (o.id === Number(code[1])) return true;
     const digits = code[1];
     if (
       digits.length >= 4 &&
@@ -124,7 +124,7 @@ export function OrdersTab({ shop, data, run, say, unread, focus, setFocus, setTa
             setQuery(e.target.value);
             if (focus) setFocus(null);
           }}
-          placeholder={`Search: ${(shop.order_prefix || 'SD') + '-1043'}, name, phone or item`}
+          placeholder="Search: SD-01043, name, phone or item"
           autoComplete="off"
         />
       </div>

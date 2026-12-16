@@ -878,7 +878,7 @@ const ACTIONS = {
       }
     }
     const sh = (
-      await sql`select courier, status, tracking_url, tracking_code, steps, rider from public.shipments where sb_order = ${row.sb_order}`
+      await sql`select courier, status, steps, rider from public.shipments where sb_order = ${row.sb_order}`
     )[0];
     return { shipment: sh || null };
   },

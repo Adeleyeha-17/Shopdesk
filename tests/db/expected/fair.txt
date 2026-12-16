@@ -40,7 +40,7 @@ CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
 psql:fair.sql:104: ERROR:  Choose why you're cancelling.
 CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
 cancelled|out_of_stock
-FG-26 was cancelled: out of stock.
+SD-00026 was cancelled: out of stock.
 F10 unpaid orders cancel themselves after 48 hours (stock back, both told); "I’ve paid" orders and part-paid ones stay (expect 1 cancelled, unpaid, +1 stock, 2 alerts, awaiting):
 t
 unpaid
@@ -139,8 +139,8 @@ psql:fair.sql:280: ERROR:  Write why you're reading this chat (it goes in the lo
 CONTEXT:  PL/pgSQL function admin_order_chat(bigint,text) line N at RAISE
 t
 1
-R2 find any order by its code; the lookup is logged; the cancel reason shows (expect FG|t|not paid in 48 hours, 1, then error):
-FG|true|not paid in 48 hours
+R2 find any order by its code; the lookup is logged; the cancel reason shows (expect SD|t|not paid in 48 hours, 1, then error):
+SD|true|not paid in 48 hours
 1
 psql:fair.sql:289: ERROR:  Type an order code, like FG-24.
 CONTEXT:  PL/pgSQL function admin_find_order(text) line N at RAISE

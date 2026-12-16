@@ -363,10 +363,11 @@ check(
 await sql`update shipments set updated_at = now() - interval '5 minutes' where order_id = ${ord.id}`;
 r = await post({ action: 'track', token: tok }, null);
 check(
-  'tracking asks the courier service and saves the rider',
+  'tracking asks the courier service and saves the rider, without the courier service’s own code or link',
   r.shipment?.status === 'in_transit' &&
     r.shipment.rider?.name === 'Musa' &&
-    r.shipment.tracking_code === 'KW123' &&
+    !('tracking_code' in r.shipment) &&
+    !('tracking_url' in r.shipment) &&
     r.shipment.steps?.length === 1,
   r,
 );

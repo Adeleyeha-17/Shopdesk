@@ -19,6 +19,7 @@ import { ShopPage } from './customer/ShopPage.jsx';
 import { RiderPage } from './rider/RiderPage.jsx';
 import { OrderPage } from './customer/OrderPage.jsx';
 import { PayLinkPage } from './customer/PayLinkPage.jsx';
+import { TrackPage } from './customer/TrackPage.jsx';
 import { MyOrdersPage } from './customer/MyOrdersPage.jsx';
 import { OrderHistoryPage } from './customer/OrderHistory.jsx';
 import { HelpPage } from './customer/HelpPage.jsx';
@@ -105,6 +106,8 @@ function Pages() {
   if (p === '/email-off') return <EmailOffPage />;
   const o = p.match(/^\/o\/([0-9a-f-]{36})$/i);
   if (o) return <OrderPage token={o[1]} />;
+  const tr = p.match(/^\/track\/([0-9a-f-]{36})$/i);
+  if (tr) return <TrackPage token={tr[1]} />;
   const pl = p.match(/^\/pay\/([0-9a-f-]{36})$/i);
   if (pl) return <PayLinkPage token={pl[1]} />;
   const rider = p.match(/^\/r\/([0-9a-f-]{36})$/i);

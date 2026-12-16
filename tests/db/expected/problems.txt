@@ -96,7 +96,7 @@ psql:problems.sql:178: ERROR:  Write your decision.
 CONTEXT:  PL/pgSQL function admin_decide_problem(bigint,text,text,integer) line N at RAISE
 decided|shop
 decided|shop|The packing photo shows the pots were fine.
-Order KK-13: the shop was right. The packing photo shows the pots were fine.
+Order SD-00013: the shop was right. The packing photo shows the pots were fine.
 psql:problems.sql:187: ERROR:  This problem is already closed.
 CONTEXT:  PL/pgSQL function admin_decide_problem(bigint,text,text,integer) line N at RAISE
 P18 three complaints decided against a shop in 30 days flag it (expect t):

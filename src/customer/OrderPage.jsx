@@ -413,7 +413,7 @@ export function OrderPage({ token }) {
   const riderStep = o.status === 'out' && !pickup ? steps.map((s) => !!s.at).lastIndexOf(true) : -1;
   const receiveStep = canReceive && canAct ? steps.length - 1 : -1;
   const riderBox = sh ? (
-    <CourierRider sh={sh} />
+    <CourierRider sh={sh} token={token} />
   ) : (
     <div className="step-box">
       <LiveRiderCard live={live} name={o.rider_name} />

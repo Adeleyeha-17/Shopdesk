@@ -425,7 +425,7 @@ $$;
 
 create or replace function public.order_code(p_prefix text, p_id bigint) returns text
 language sql immutable set search_path = public as $$
-  select coalesce(nullif(p_prefix, ''), 'SD') || '-' || p_id;
+  select 'SD-' || lpad(p_id::text, 5, '0');
 $$;
 
 create or replace function public.problem_status(p public.problems) returns text

@@ -19,7 +19,7 @@ export function useShipment({ order, token, initial }) {
 
 const riderOf = (sh) => (sh.rider && (sh.rider.name || sh.rider.phone) ? sh.rider : null);
 
-function TrackRow({ sh }) {
+function TrackRow({ sh, token }) {
   const rider = riderOf(sh);
   return (
     <>
@@ -36,22 +36,20 @@ function TrackRow({ sh }) {
           )}
         </div>
       )}
-      {sh.tracking_url && (
+      {token && (
         <a
           className="btn small ghost"
-          href={sh.tracking_url}
-          target="_blank"
-          rel="noopener noreferrer"
+          href={'/track/' + token}
           style={{ textDecoration: 'none', alignSelf: 'flex-start' }}
         >
-          Track it live
+          Track order
         </a>
       )}
     </>
   );
 }
 
-export function CourierRider({ sh }) {
+export function CourierRider({ sh, token }) {
   const rider = riderOf(sh);
   return (
     <div className="step-box">
@@ -66,22 +64,20 @@ export function CourierRider({ sh }) {
           </a>
         )}
       </div>
-      {sh.tracking_url && (
+      {token && (
         <a
           className="btn small ghost"
-          href={sh.tracking_url}
-          target="_blank"
-          rel="noopener noreferrer"
+          href={'/track/' + token}
           style={{ textDecoration: 'none', alignSelf: 'flex-start' }}
         >
-          Track it live
+          Track order
         </a>
       )}
     </div>
   );
 }
 
-export function ShipmentView({ sh }) {
+export function ShipmentView({ sh, token }) {
   if (!sh) return null;
   const waiting = /^(pending|confirmed)$/.test(sh.status || 'pending');
   const last = (sh.steps || []).slice(-1)[0];
@@ -95,7 +91,7 @@ export function ShipmentView({ sh }) {
           {last.status} · {atText(last.at)}
         </span>
       )}
-      <TrackRow sh={sh} />
+      <TrackRow sh={sh} token={token} />
     </div>
   );
 }

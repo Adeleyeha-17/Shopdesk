@@ -280,7 +280,7 @@ set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333
 select admin_order_chat(:plain);
 select (admin_order_chat(:plain, 'Customer phoned about a delay')->'messages') is not null;
 reset role; select count(*) from audit_log where action = 'chat_view' and detail like '%Reason: Customer phoned about a delay';
-\echo R2 find any order by its code; the lookup is logged; the cancel reason shows (expect FG|t|not paid in 48 hours, 1, then error):
+\echo R2 find any order by its code; the lookup is logged; the cancel reason shows (expect SD|t|not paid in 48 hours, 1, then error):
 reset role; select id as x1id from orders where public_token = :'x1' \gset
 set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
 select left(r->'order'->>'code', 2) || '|' || (r->'shop'->>'slug' = 'fairgoods') || '|' || (r->'order'->>'cancel_text') from (select admin_find_order('fg-' || :x1id) r) x;

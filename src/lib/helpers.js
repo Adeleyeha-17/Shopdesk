@@ -9,7 +9,7 @@ export const slugify = (s) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 30);
 
-export const orderCode = (shop, o) => `${(shop && shop.order_prefix) || 'SD'}-${o.id}`;
+export const orderCode = (shop, o) => 'SD-' + String(o.id).padStart(5, '0');
 
 export { errText, errInfo, isNetwork } from './errors.js';
 

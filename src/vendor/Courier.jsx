@@ -209,7 +209,7 @@ export function CourierTrack({ o }) {
   const stuck = o.status === 'out' && waiting && booked && Date.now() - new Date(booked).getTime() > STUCK;
   return (
     <>
-      <ShipmentView sh={sh} />
+      <ShipmentView sh={sh} token={o.public_token} />
       {stuck && (
         <div className="slip">
           <span className="label">Not picked up yet</span>

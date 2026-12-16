@@ -33,9 +33,9 @@ select id as o2 from orders where public_token = :'t2' \gset
 select id as o3 from orders where public_token = :'t3' \gset
 \echo P2 the order page and My orders show the code (expect t t):
 set role anon; reset request.jwt.claim.sub;
-select get_order_public(:'t1')->>'code' = 'KK-' || :o1;
+select get_order_public(:'t1')->>'code' = 'SD-' || lpad((:o1)::text, 5, '0');
 set role authenticated; set request.jwt.claim.sub = 'cccccccc-0000-4000-8000-000000000001';
-select (select count(*) from jsonb_array_elements(my_orders()) x where x->>'code' = 'KK-' || :o1) = 1;
+select (select count(*) from jsonb_array_elements(my_orders()) x where x->>'code' = 'SD-' || lpad((:o1)::text, 5, '0')) = 1;
 
 \echo P3 packing: can’t send before every item is ticked; another shop can’t tick; then it goes (expect 3 errors, then out):
 set request.jwt.claim.sub = 'aaaaaaaa-0000-4000-8000-000000000001';

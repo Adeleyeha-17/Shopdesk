@@ -7,9 +7,9 @@ cancelled|not_sent
 20
 11000|11000|due
 11000
-₦11,000 for KC-87 is going back to the customer. ShopDesk sends it, and ₦11,000 of it comes off your next online sales. Until then your customers pay online only.
+₦11,000 for SD-00087 is going back to the customer. ShopDesk sends it, and ₦11,000 of it comes off your next online sales. Until then your customers pay online only.
 R1c the customer hears it was cancelled (expect the alert):
-KC-87 was cancelled: the shop didn't send it in time.
+SD-00087 was cancelled: the shop didn't send it in time.
 R2 while the shop owes, its customers pay online only: on the shop page and on a new order (expect true, then true); the shop sees what it owes (expect 11000):
 true
 true
@@ -28,7 +28,7 @@ CONTEXT:  PL/pgSQL function answer_problem(bigint,text,text,integer,text[]) line
 
 5000|5000|due
 t
-KC-89: refund of ₦5,000 is going back to your card or account.
+SD-00089: refund of ₦5,000 is going back to your card or account.
 5000
 R5 you decide another problem for the customer: the refund goes back now and the shop is never paused for it; above what can go back is refused (expect the limit, then shopdesk|t|f, 3000 owed (the 5000 from R4 came off this sale), both alerts):
 
@@ -44,25 +44,25 @@ psql:refunds.sql:104: ERROR:  Only unpaid orders can be cancelled.
 CONTEXT:  PL/pgSQL function cancel_order(bigint,text,text) line N at RAISE
 R7 a paid delivery order not sent: warned once at 5 days, cancelled and refunded at 7 (expect 1, the warning, 0, then 1, cancelled|not_sent, 11000, the customer alert):
 1
-Send KC-92 now|It's paid. Send it by 
+Send SD-00092 now|It's paid. Send it by 
 0
 1
 cancelled|not_sent
 11000
-KC-92 was cancelled: the shop didn't send it in time.
+SD-00092 was cancelled: the shop didn't send it in time.
 R8 a courier booked a day ago and not picked up: the shop and you are told once (expect 1, the shop alert, the admin alert, then 0):
 1
-GIG Logistics hasn't picked up KC-93
-Courier late · KC-93
+GIG Logistics hasn't picked up SD-00093
+Courier late · SD-00093
 0
 R9 the customer hears each step once: picked up, then out for delivery (expect 2 alerts, in order):
-KC-93: picked up from the shop. It's on its way to you.
-KC-93: out for delivery. Keep your phone close: the rider will call.
+SD-00093: picked up from the shop. It's on its way to you.
+SD-00093: out for delivery. Keep your phone close: the rider will call.
 R10 the courier sends a parcel back: the order is back with the shop to book again, and both hear it (expect paid|t, 0 shipments, the shop alert, the customer alert):
 paid|true
 0
-Courier sent it back|GIG Logistics couldn't deliver KC-94. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
-KC-94: the courier couldn't deliver it. The shop is sending it again.
+Courier sent it back|GIG Logistics couldn't deliver SD-00094. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
+SD-00094: the courier couldn't deliver it. The shop is sending it again.
 R11 ShopDesk never pays for delivery out of pocket. Paid 3500 for delivery: that is the most a courier can cost (expect 3500, 3500):
 3500
 3500
@@ -75,7 +75,7 @@ R11c booked again for 3200 and the courier brings it back: that money stays spen
 
 paid|3200
 300
-Kwik couldn't deliver KC-95. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
+Kwik couldn't deliver SD-00095. The delivery money went on that trip, so send it again with your own rider within 7 days, or the customer is refunded.
 R11d all of it spent: ShopDesk Delivery refuses, the shop sends it itself (expect the error):
 psql:refunds.sql:185: ERROR:  The delivery money for this order went on the courier that brought it back. Send it with your own rider.
 CONTEXT:  PL/pgSQL function money_book_info(bigint) line N at RAISE
@@ -90,7 +90,7 @@ R11g a refund of only the items, before booking: ShopDesk still has the delivery
 3500|0
 R12 the money function says how a refund went: the customer hears when it is sent; a failed one alerts you, and you can try it again (expect the customer alert, the admin alert, then due):
 
-Refund on its way|₦5,000 for KC-89 is going back to your card or account. Banks take 1 to 7 working days to show it.
+Refund on its way|₦5,000 for SD-00089 is going back to your card or account. Banks take 1 to 7 working days to show it.
 
 Refund failed: check it
 

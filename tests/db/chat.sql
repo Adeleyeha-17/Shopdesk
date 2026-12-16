@@ -24,7 +24,7 @@ select place_order('tola', '{"name":"Ada","phone":"08055556666","mode":"delivery
 reset role;
 select id as oa from orders where public_token = :'ta' \gset
 \echo C2 a new order alerts the shop, not the customer (expect 1|New order TT-<n>|Ada · ₦20,000|/?order=<n>#orders, then 0):
-select count(*) || '|' || (title = 'New order TT-' || :oa) || '|' || body || '|' || (url = '/?order=' || :oa || '#orders') from notifications where kind = 'new_order' and order_id = :oa and user_id = 'dddddddd-0000-4000-8000-000000000001' group by title, body, url;
+select count(*) || '|' || (title = 'New order SD-' || lpad((:oa)::text, 5, '0')) || '|' || body || '|' || (url = '/?order=' || :oa || '#orders') from notifications where kind = 'new_order' and order_id = :oa and user_id = 'dddddddd-0000-4000-8000-000000000001' group by title, body, url;
 select count(*) from notifications where order_id = :oa and user_id = 'eeeeeeee-0000-4000-8000-000000000001';
 
 \echo C3 the order moving alerts the customer: confirmed, paid, on its way, delivered (expect confirmed paid out delivered, and the bodies):
@@ -73,7 +73,7 @@ insert into messages (order_id, shop_id, sender, body) values (:ob, my_shop_id()
 delete from messages where order_id = :ob;
 \echo C7 messages alert the other side with a link to the chat (expect the shop: Ada · TT-<n>|Can I collect at 5?|/?chat=<n>#orders; the customer: Tola Tailoring|Yes, 5pm is fine|/o/<token>#chat):
 reset role;
-select title = 'Ada · TT-' || :ob, body, url = '/?chat=' || :ob || '#orders' from notifications where kind = 'message' and user_id = 'dddddddd-0000-4000-8000-000000000001' and order_id = :ob;
+select title = 'Ada · SD-' || lpad((:ob)::text, 5, '0'), body, url = '/?chat=' || :ob || '#orders' from notifications where kind = 'message' and user_id = 'dddddddd-0000-4000-8000-000000000001' and order_id = :ob;
 select title, body, url = '/o/' || :'tb' || '#chat' from notifications where kind = 'message' and user_id = 'eeeeeeee-0000-4000-8000-000000000001' and order_id = :ob;
 \echo C8 empty messages, bad photo paths and floods are refused; a good photo path works (expect 3 errors, then t, then the flood error once):
 set role authenticated; set request.jwt.claim.sub = 'eeeeeeee-0000-4000-8000-000000000001';
@@ -185,7 +185,7 @@ select report_shop(p_slug => 'femiphones', p_reason => 'Named arguments report.'
 reset role; select count(*) from reports where reason in ('Anonymous report here.', 'Named arguments report.') and order_id is null;
 \echo C21 Reports show the order: what was ordered, money and times; your alert came in (expect TT-<n>|Ankara gown|t, then 2 report alerts):
 set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
-select (x->'order'->>'code' = 'TT-' || :ob) || '|' || (x->'order'->'items'->0->>'name') || '|' || (x->'order'->>'created_at' is not null)
+select (x->'order'->>'code' = 'SD-' || lpad((:ob)::text, 5, '0')) || '|' || (x->'order'->'items'->0->>'name') || '|' || (x->'order'->>'created_at' is not null)
   from jsonb_array_elements(admin_reports()) x where x->>'reason' = 'The shop is rude in chat.';
 reset role; select count(*) from notifications where kind = 'report' and title = 'Report · Tola Tailoring' and user_id = '33333333-3333-3333-3333-333333333333';
 \echo C22 you read a chat only with a report or a problem with you (Bayo reported Femi Phones, so his order there opens), and it’s logged; shops and customers can’t (expect t, the chat, 1 log line, then 2 errors):
@@ -198,7 +198,7 @@ select place_order('femiphones', '{"name":"Bayo","phone":"08077778888","mode":"p
 reset role; select id as oc from orders where public_token = :'tc' \gset
 set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
 select admin_order_chat(:oc);
-reset role; select count(*) from audit_log where action = 'chat_view' and detail = 'Order TT-' || :ob;
+reset role; select count(*) from audit_log where action = 'chat_view' and detail = 'Order SD-' || lpad((:ob)::text, 5, '0');
 set role authenticated; set request.jwt.claim.sub = 'dddddddd-0000-4000-8000-000000000001'; select admin_order_chat(:ob);
 set request.jwt.claim.sub = 'eeeeeeee-0000-4000-8000-000000000001'; select admin_order_chat(:ob);
 \echo C23 you can clear a refund yourself, with a reason (expect error, then admin):

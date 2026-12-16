@@ -965,7 +965,7 @@ await step(
     await p.locator('button.choice:has-text("pick it up")').click();
     await p.locator('button:has-text("Place order")').click();
     await see('Waiting for the shop');
-    expect(/Order PP-\d+/.test(await text()), 'the order has no Pack Pro code');
+    expect(/Order SD-\d{5}/.test(await text()), 'the order has no SD order number');
     await tab('My shop').click();
     await nav('Sales');
     await p
@@ -1130,7 +1130,7 @@ await step(
     const pay = await p.evaluate(
       ([key, code]) => {
         const S = JSON.parse(localStorage.getItem(key));
-        const o = S.orders.find((x) => String(code).endsWith('-' + x.id));
+        const o = S.orders.find((x) => Number(String(code).split('-').pop()) === x.id);
         return { token: o.pay_token, name: o.customer_name, phone: o.customer_phone };
       },
       [KEY, code3],

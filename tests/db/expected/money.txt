@@ -37,10 +37,10 @@ M7b a second payment for the paid order: nothing more is credited and all of it 
 0|22200
 due
 20000
-A customer paid twice for MB-50. ShopDesk refunded them, and ₦20,000 of that payment had already reached you, so it will be kept from your next online sales.
+A customer paid twice for SD-00050. ShopDesk refunded them, and ₦20,000 of that payment had already reached you, so it will be kept from your next online sales.
 M7c the refund went through: the customer is told; one that fails alerts you instead (expect the customer alert, then the admin alert):
 
-Refund on its way|₦22,200 for MB-50 is going back to you. Banks take 1 to 7 working days to show it.
+Refund on its way|₦22,200 for SD-00050 is going back to you. Banks take 1 to 7 working days to show it.
 
 Refund failed: do it by hand
 M7d money for an order cancelled for not being paid: it comes back on and is paid when the stock is still there; otherwise it all goes back (expect 8, cancelled, refund 0, paid|true|2, then a refund of 50000 and still cancelled):

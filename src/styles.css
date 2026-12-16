@@ -8203,3 +8203,17 @@ a.card.profile > div {
 .btns.two-up .btn {
   width: 100%;
 }
+
+.track-head {
+  text-align: center;
+}
+.track-code {
+  margin: 4px 0 6px;
+  font-size: 28px;
+  letter-spacing: 0.02em;
+}
+.track-status {
+  margin: 0;
+  font-weight: 600;
+  color: var(--muted);
+}

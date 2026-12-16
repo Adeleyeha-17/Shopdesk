@@ -226,7 +226,7 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
       const sp = splitPayment(p.amount, p.orders);
       return [
         X(p.created_at),
-        `${shop.order_prefix || 'SD'}-${p.order_id}`,
+        orderCode(shop, { id: p.order_id }),
         p.orders ? p.orders.customer_name : '',
         p.amount,
         sp.income,

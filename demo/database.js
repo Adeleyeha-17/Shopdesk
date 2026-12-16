@@ -1024,7 +1024,7 @@ function couponFor(s, code, total, user) {
   return c;
 }
 const payTokenOf = (o) => o.pay_token || (o.pay_token = uuid());
-const codeOf = (o) => `${(S.shops.find((s) => s.id === o.shop_id) || {}).order_prefix || 'SD'}-${o.id}`;
+const codeOf = (o) => 'SD-' + String(o.id).padStart(5, '0');
 const unpacked = (o) => S.order_items.some((i) => i.order_id === o.id && !i.packed);
 const problemOf = (o) => S.problems.find((p) => p.order_id === o.id) || null;
 const problemStatus = (p) =>
