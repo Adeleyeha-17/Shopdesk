@@ -1,5 +1,3 @@
-// One shop in detail: its numbers, details, products (hide/show), reports and history. A shop can be marked as a test shop
-// for paying online: it can be paid online while Pay online is off for everyone, and it stays out of Shops near you.
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -10,7 +8,6 @@ import { errText } from '../lib/helpers.js';
 import { STATUS, recent, short, k } from './adminHelpers.js';
 import { BarChart } from './BarChart.jsx';
 
-// ---------- One shop ----------
 export function ShopDetailPage({ id, d, setModal }) {
   const [x, setX] = useState(null);
   const [err, setErr] = useState('');
@@ -55,8 +52,7 @@ export function ShopDetailPage({ id, d, setModal }) {
           <h1>{s.name}</h1>
           <span className="sub">
             {STATUS[s.status]}
-            {s.status === 'active' ? ' · taking orders' : ''} · /
-            {s.slug}
+            {s.status === 'active' ? ' · taking orders' : ''} · /{s.slug}
             {s.pay_test && ' · test shop for paying online'}
           </span>
         </div>
@@ -86,18 +82,12 @@ export function ShopDetailPage({ id, d, setModal }) {
             </button>
           )}
           {(s.status === 'active' || s.status === 'suspended') && (
-            <button
-              className="btn small ghost"
-              onClick={() => setModal({ kind: 'status', shop: s, status: 'banned' })}
-            >
+            <button className="btn small ghost" onClick={() => setModal({ kind: 'status', shop: s, status: 'banned' })}>
               Close for good
             </button>
           )}
           {(s.status === 'suspended' || s.status === 'banned') && (
-            <button
-              className="btn small ghost"
-              onClick={() => setModal({ kind: 'status', shop: s, status: 'active' })}
-            >
+            <button className="btn small ghost" onClick={() => setModal({ kind: 'status', shop: s, status: 'active' })}>
               Reactivate
             </button>
           )}
@@ -152,9 +142,7 @@ export function ShopDetailPage({ id, d, setModal }) {
               {s.bank} · {s.account_number} · {s.account_name}
             </dd>
             <dt>Rules</dt>
-            <dd>
-              {s.delivery_paid_by === 'vendor' ? 'Shop covers delivery' : 'Customer pays delivery'}
-            </dd>
+            <dd>{s.delivery_paid_by === 'vendor' ? 'Shop covers delivery' : 'Customer pays delivery'}</dd>
             <dt>Joined</dt>
             <dd>{dayOf(s.created_at)}</dd>
             <dt>Approved</dt>
@@ -179,8 +167,7 @@ export function ShopDetailPage({ id, d, setModal }) {
         <div className="panel-head">
           <h3>Products</h3>
           <span className="sub">
-            {x.products.length} · hide anything that breaks the rules; the vendor sees why and can't show it
-            again
+            {x.products.length} · hide anything that breaks the rules; the vendor sees why and can't show it again
           </span>
         </div>
         {x.products.length ? (
@@ -195,8 +182,7 @@ export function ShopDetailPage({ id, d, setModal }) {
                       ? `${pr.options.length} × ${(pr.option_label || 'size').toLowerCase()} (${pr.options
                           .map((o) => `${o.name} ${naira(payPrice(o))}`)
                           .join(', ')})`
-                      : naira(payPrice(pr)) +
-                        (pr.sale_price != null ? ` (sale, was ${naira(pr.price)})` : '')}{' '}
+                      : naira(payPrice(pr)) + (pr.sale_price != null ? ` (sale, was ${naira(pr.price)})` : '')}{' '}
                     · {pr.stock} in stock
                     {!pr.active && !pr.hidden_by_admin ? ' · hidden by shop' : ''}
                   </span>
@@ -235,10 +221,7 @@ export function ShopDetailPage({ id, d, setModal }) {
                   {r.resolved_note && <div className="sub">Closed: {r.resolved_note}</div>}
                 </span>
                 {!r.resolved_at && (
-                  <button
-                    className="btn small ghost"
-                    onClick={() => setModal({ kind: 'resolve', report: r })}
-                  >
+                  <button className="btn small ghost" onClick={() => setModal({ kind: 'resolve', report: r })}>
                     Close
                   </button>
                 )}
@@ -287,14 +270,11 @@ export function ShopDetailPage({ id, d, setModal }) {
           <h3>Delete this shop</h3>
           <p className="note">
             Removes the shop with its {x.products.length} product{x.products.length === 1 ? '' : 's'}, photos,{' '}
-            {x.totals.orders} order{x.totals.orders === 1 ? '' : 's'}, payments and reports. It can't be
-            undone. To stop a vendor but keep their history, use Suspend or Close for good instead.
+            {x.totals.orders} order{x.totals.orders === 1 ? '' : 's'}, payments and reports. It can't be undone. To stop
+            a vendor but keep their history, use Suspend or Close for good instead.
           </p>
         </div>
-        <button
-          className="btn small bad"
-          onClick={() => setModal({ kind: 'delete', shop: s, totals: x.totals })}
-        >
+        <button className="btn small bad" onClick={() => setModal({ kind: 'delete', shop: s, totals: x.totals })}>
           Delete shop
         </button>
       </section>

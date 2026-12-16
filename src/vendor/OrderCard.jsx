@@ -1,16 +1,3 @@
-// One order on the Orders tab, with the next step for the vendor:
-//   new order    -> Confirm order (and type the delivery fee, only if the customer pays delivery)
-//   not paid     -> Money in (after checking the bank app), or copy a message for the customer, or cancel (with a
-//                   reason the customer sees; not within a day of the customer saying they've paid)
-//   paid         -> tick each item as you pack it (with an optional packing photo), then
-//                   Hand to rider (name, phone, delivery time), or Ready for pick-up
-//   ShopDesk Delivery (when switched on): courier prices on a new order, book the courier once paid and packed,
-//                   and follow the delivery (see Courier.jsx)
-//   with rider   -> Mark delivered, or change the rider or time
-//   delivered    -> shows whether the customer confirmed they got it
-//   problem      -> the customer reported one: answer within 48 hours (see ProblemPanel)
-//   chat         -> messages with the customer, inside the order (see shared/Chat.jsx)
-// Every order shows its code (BB-1043), which customers put in their transfer note, and a photo of each item.
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { photoUrl, uploadOrderPhoto } from '../lib/photos.js';
@@ -39,21 +26,15 @@ import { CourierPrices, CourierBook, CourierTrack } from './Courier.jsx';
 import { RiderLive } from './RiderLive.jsx';
 import { ReceiptSheet, receiptFromShopOrder } from '../shared/Receipt.jsx';
 
-// Why a shop cancels. The customer sees it on their order.
 const CANCEL_REASONS = [
   ['out_of_stock', 'Out of stock'],
   ['cant_deliver', "Can't deliver there"],
   ['customer_asked', 'Customer asked'],
   ['other', 'Other'],
 ];
-// The customer said they've paid less than a day ago: check the bank, don't cancel.
 const saysPaidToday = (o) =>
-  o.customer_says_paid &&
-  o.customer_says_paid_at &&
-  new Date(o.customer_says_paid_at) > new Date(Date.now() - DAY);
+  o.customer_says_paid && o.customer_says_paid_at && new Date(o.customer_says_paid_at) > new Date(Date.now() - DAY);
 
-// The label at the top right of an order: [colour, words]. Colours: warn = needs you, owe = not paid,
-// paid = money in, new = on its way, done = finished.
 function statusChip(o, due, pickup, pickCourier) {
   if (o.status === 'awaiting') {
     if (pickCourier) return ['warn', 'New · pick a courier'];
@@ -67,7 +48,10 @@ function statusChip(o, due, pickup, pickCourier) {
   if (o.status === 'paid')
     return ['paid', pickup ? 'Paid · get it ready' : courier ? 'Paid · pack and book' : 'Paid · hand to rider'];
   if (o.status === 'out')
-    return ['new', (pickup ? 'Ready · ' : courier ? 'With courier · due ' : 'With rider · due ') + whenText(o.deliver_by)];
+    return [
+      'new',
+      (pickup ? 'Ready · ' : courier ? 'With courier · due ' : 'With rider · due ') + whenText(o.deliver_by),
+    ];
   if (o.status === 'cancelled')
     return [
       'done',
@@ -81,12 +65,12 @@ function statusChip(o, due, pickup, pickCourier) {
   return ['done', 'Delivered'];
 }
 
-// "Pick-up", or where it's going and who pays for delivery.
 function whereText(o) {
   if (o.mode === 'pickup') return 'Pick-up';
   let delivery;
   const q = o.delivery_by === 'shopdesk' && o.delivery_quote;
-  if (q && o.delivery_paid_by !== 'customer') delivery = `free delivery · ${q.name} ${naira(q.price)}, from the payment`;
+  if (q && o.delivery_paid_by !== 'customer')
+    delivery = `free delivery · ${q.name} ${naira(q.price)}, from the payment`;
   else if (q) delivery = `${q.name} ${naira(o.delivery_fee)}`;
   else if (o.delivery_paid_by !== 'customer') delivery = 'free delivery';
   else if (o.delivery_fee == null) delivery = 'fee not set';
@@ -94,7 +78,6 @@ function whereText(o) {
   return `Delivery to ${o.address} · ${delivery}`;
 }
 
-// The customer's map pin, when they shared their location: opens in Google Maps, to send to the rider.
 function MapPin({ o }) {
   if (!hasPin(o)) return null;
   return (
@@ -107,7 +90,6 @@ function MapPin({ o }) {
   );
 }
 
-// The items, each with its product photo (the one the customer saw). While packing, each has a tick box.
 function ItemList({ o, products, packing, ticks, onTick }) {
   const photo = {};
   (products || []).forEach((p) => (photo[p.id] = p.photo_path));
@@ -140,7 +122,6 @@ function ItemList({ o, products, packing, ticks, onTick }) {
   );
 }
 
-// Chat stays open while the order is moving, for 7 days after, and while a problem or refund is open (same rule as the database).
 function chatOpen(o, problem) {
   if (!o.customer_id) return false;
   if (['awaiting', 'part', 'paid', 'out'].includes(o.status)) return true;
@@ -172,18 +153,22 @@ export function OrderCard({
   }, [focused]);
   const [fee, setFee] = useState('');
   const sw = useMoneySwitches();
-  const [sure, setSure] = useState(null); // cancelling: { reason, note }
-  const [rider, setRider] = useState(null); // the hand-over form: { name, phone, date, hour }
-  const [ticks, setTicks] = useState({}); // packing ticks saved a moment ago (shown at once)
+  const [sure, setSure] = useState(null);
+  const [rider, setRider] = useState(null);
+  const [ticks, setTicks] = useState({});
   const [snapping, setSnapping] = useState(false);
-  const [receipt, setReceipt] = useState(null); // the receipt sheet, once it's ready
+  const [receipt, setReceipt] = useState(null);
   const code = orderCode(shop, o);
   const paidUp = ['paid', 'out', 'delivered'].includes(o.status) && o.amount_paid > 0;
   async function openReceipt() {
-    // whether any of the money came online decides how the receipt says it was paid
     const { data } = await supabase.from('payments').select('method').eq('order_id', o.id);
     setReceipt({
-      ...receiptFromShopOrder(o, shop, problem, (data || []).some((x) => x.method === 'online')),
+      ...receiptFromShopOrder(
+        o,
+        shop,
+        problem,
+        (data || []).some((x) => x.method === 'online'),
+      ),
       code,
     });
   }
@@ -211,11 +196,9 @@ export function OrderCard({
     setSnapping(false);
   }
   const due = owes(o);
-  const waitFee = needsFee(o); // only when the customer pays delivery and the fee isn't set yet
+  const waitFee = needsFee(o);
   const pickup = o.mode === 'pickup';
-  // booked with ShopDesk Delivery, or set up for it: the customer pays online, and the shop books the courier once paid
   const courier = !pickup && o.delivery_by === 'shopdesk';
-  // ShopDesk Delivery is on: a new delivery order needs a courier picked before anything else
   const pickCourier =
     sw.delivery &&
     !pickup &&
@@ -234,9 +217,7 @@ export function OrderCard({
         ? localDate(
             Math.max(
               0,
-              Math.round(
-                (new Date(o.deliver_by).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5,
-              ),
+              Math.round((new Date(o.deliver_by).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5),
             ),
           )
         : f.date,
@@ -245,7 +226,6 @@ export function OrderCard({
   };
   async function handOver() {
     const when = slotTime(rider.date, rider.hour);
-    // the customer taps "Call rider", so the number has to be one that rings
     if (!pickup && !ngMobile(rider.phone)) {
       say("Check the rider's number, like 0803 123 4567.");
       return;
@@ -331,11 +311,7 @@ export function OrderCard({
                   say('Enter the fee, e.g. 2500.');
                   return;
                 }
-                run(
-                  'set_delivery_fee',
-                  { p_order: o.id, p_fee: n },
-                  `${code} confirmed. The customer sees the total.`,
-                );
+                run('set_delivery_fee', { p_order: o.id, p_fee: n }, `${code} confirmed. The customer sees the total.`);
               }}
             >
               Confirm order
@@ -345,10 +321,7 @@ export function OrderCard({
       )}
       {o.status === 'awaiting' && !needsFee(o) && !o.confirmed_at && !pickCourier && (
         <div className="btns">
-          <button
-            className="btn small"
-            onClick={() => run('confirm_order', { p_order: o.id }, `${code} confirmed.`)}
-          >
+          <button className="btn small" onClick={() => run('confirm_order', { p_order: o.id }, `${code} confirmed.`)}>
             Confirm order
           </button>
         </div>
@@ -396,11 +369,7 @@ export function OrderCard({
             <button
               className="btn small"
               onClick={() =>
-                run(
-                  'confirm_payment',
-                  { p_order: o.id, p_method: 'tap', p_amount: null },
-                  `Paid. Pack ${code}.`,
-                )
+                run('confirm_payment', { p_order: o.id, p_method: 'tap', p_amount: null }, `Paid. Pack ${code}.`)
               }
             >
               Money in: I checked my {shop.bank}
@@ -514,9 +483,7 @@ export function OrderCard({
           {o.status === 'out' && (
             <button
               className="btn small"
-              onClick={() =>
-                run('advance_order', { p_order: o.id }, `${code} ${pickup ? 'collected' : 'delivered'}.`)
-              }
+              onClick={() => run('advance_order', { p_order: o.id }, `${code} ${pickup ? 'collected' : 'delivered'}.`)}
             >
               {pickup ? 'Customer collected it' : 'Mark delivered'}
             </button>

@@ -1,5 +1,3 @@
-// Sales tab: when this week is well behind last week (from Wednesday on), a discount in one tap. The code and the sale
-// banner go on straight away, then the Shop tab opens Announcements ready to tell customers.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -7,7 +5,7 @@ import { errText } from '../lib/helpers.js';
 
 const PCTS = [5, 10, 15, 20];
 const SHUT = 'sd-slow-shut';
-export const HANDOFF = 'sd-announce'; // read once by Announcements: { kind, coupon, ends }
+export const HANDOFF = 'sd-announce';
 
 const shutToday = () => {
   try {
@@ -38,9 +36,7 @@ export function SlowSales({ shop, say, setTab, stamp }) {
     if (error) return say(errText(error));
     try {
       sessionStorage.setItem(HANDOFF, JSON.stringify({ kind: 'sale', coupon: data.id, ends: data.ends_on }));
-    } catch (e) {
-      /* private browsing: Announcements opens as usual */
-    }
+    } catch (e) {}
     say(`${data.code} is on`);
     setPace({ ...pace, sale_on: true });
     setTab('shop');
@@ -49,9 +45,7 @@ export function SlowSales({ shop, say, setTab, stamp }) {
     setShut(true);
     try {
       sessionStorage.setItem(SHUT, new Date().toDateString());
-    } catch (e) {
-      /* hidden for now */
-    }
+    } catch (e) {}
   }
 
   return (

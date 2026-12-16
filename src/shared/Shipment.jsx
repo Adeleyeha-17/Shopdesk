@@ -1,11 +1,8 @@
-// A ShopDesk Delivery on its way: the courier, the rider, the latest steps and the courier's tracking page.
-// Used on the shop's order card and on the customer's order page.
 import React, { useCallback, useState } from 'react';
 import { money, shipStatus } from '../lib/moneyApi.js';
 import { atText } from '../lib/dates.js';
 import { telLink } from '../lib/helpers.js';
 
-// The latest from the courier, for the shop (by order) or the customer (by order link).
 export function useShipment({ order, token, initial }) {
   const [sh, setSh] = useState(initial || null);
   const [busy, setBusy] = useState(false);
@@ -14,9 +11,7 @@ export function useShipment({ order, token, initial }) {
     try {
       const r = await money('track', order ? { order } : { token });
       if (r.shipment) setSh(r.shipment);
-    } catch (e) {
-      /* keep what's on screen */
-    }
+    } catch (e) {}
     setBusy(false);
   }, [order, token]);
   return [sh, setSh, refresh, busy];
@@ -56,7 +51,6 @@ function TrackRow({ sh }) {
   );
 }
 
-// The customer's order page: who is bringing it, inside the latest step of Progress.
 export function CourierRider({ sh }) {
   const rider = riderOf(sh);
   return (
@@ -87,7 +81,6 @@ export function CourierRider({ sh }) {
   );
 }
 
-// The shop's order card: where the courier is, updated by itself.
 export function ShipmentView({ sh }) {
   if (!sh) return null;
   const waiting = /^(pending|confirmed)$/.test(sh.status || 'pending');

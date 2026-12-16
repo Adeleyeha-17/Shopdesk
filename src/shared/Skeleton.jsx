@@ -1,5 +1,3 @@
-// Grey shapes with a soft shine where a page's content is about to appear, instead of the word "Loading".
-// kind: 'shop' (a shop's products), 'list' (cards, e.g. orders), 'page' (a heading and a few lines), 'sales' (the Sales tab).
 import React from 'react';
 
 const Line = ({ w = 100, h = 14 }) => <div className="sk" style={{ width: w + '%', height: h }} />;

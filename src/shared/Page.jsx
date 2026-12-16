@@ -1,10 +1,6 @@
-// The frame around every customer page: the ShopDesk header (or the shop's name) and the page content.
 import React from 'react';
 import { goBack } from '../lib/helpers.js';
 
-// titleHref: the title is a link (a shop's name goes to the shop). right: the buttons at the top right.
-// back: a back arrow before the title; the address it goes to when the page wasn't opened from another ShopDesk page.
-// tabs: the bar at the bottom (customer/CustomerTabs.jsx). kind: an extra class on the page.
 export function Page({ children, title, titleHref, right, back, tabs, kind }) {
   const Brand = titleHref ? 'a' : 'div';
   return (

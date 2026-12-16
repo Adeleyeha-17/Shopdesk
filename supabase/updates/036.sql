@@ -1,6 +1,4 @@
 -- 036: Fez as a ShopDesk Delivery courier beside Shipbubble. Each shipment remembers which courier has it, and the money
--- function gets the shop's location (to tell the state for Fez) and whether it is a test shop (test courier keys only book
--- for test shops). Run after 035. Safe to run more than once.
 
 alter table public.shipments add column if not exists provider text not null default 'shipbubble';
 alter table public.shipments drop constraint if exists shipments_provider_check;
@@ -34,7 +32,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where o.id = p_order;
 $$;
 
--- The courier is booked: save it (with which courier has it), and the order goes out with the courier.
 create or replace function public.money_save_shipment(p_order bigint, p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); v_eta timestamptz;

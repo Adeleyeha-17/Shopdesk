@@ -1,5 +1,3 @@
-// When a page can't load: what happened, in plain words, and a "Try again" button.
-// Used instead of an empty screen, so nobody thinks their orders or shop are gone when it's only the connection.
 import React, { useState } from 'react';
 import { errInfo } from '../lib/errors.js';
 

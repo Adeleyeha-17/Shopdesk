@@ -1,6 +1,3 @@
-// The rider's page (/r/<rider link>): the shop sends it to its rider. It shows where the order is going and who to call,
-// and while the rider shares, it sends the phone's location every few seconds so the customer and the shop can follow
-// on a map. Phones only share while this page is open, so it keeps the screen on while sharing.
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { telLink } from '../lib/helpers.js';
@@ -8,11 +5,11 @@ import { whenText } from '../lib/dates.js';
 import { mapLink } from '../lib/products.js';
 import { agoText } from '../shared/LiveRider.jsx';
 
-const SEND_EVERY = 8000; // ms between updates at most
+const SEND_EVERY = 8000;
 
 export function RiderPage({ token }) {
   const [job, setJob] = useState(undefined);
-  const [state, setState] = useState('idle'); // idle | asking | sharing | denied | error
+  const [state, setState] = useState('idle');
   const [sentAt, setSentAt] = useState(null);
   const [, tick] = useState(0);
   const watch = useRef(null);
@@ -41,7 +38,6 @@ export function RiderPage({ token }) {
   useEffect(() => {
     if (job && job.done) stop();
   }, [job]);
-  // the screen sleeping stops the sharing: ask again for the screen to stay on when the rider comes back to the page
   useEffect(() => {
     const back = () => {
       if (document.visibilityState === 'visible' && watch.current != null && navigator.wakeLock)

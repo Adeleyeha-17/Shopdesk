@@ -1,5 +1,3 @@
-// The icons in the bottom tab bars (customers and shop owners): an outline, or filled for the tab you're on.
-// In the filled ones, .cut and .cutline are drawn in the bar's colour (the shop door, the receipt lines, the box edges).
 import React from 'react';
 
 const SHOP_OUT = <path d="M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6" />;

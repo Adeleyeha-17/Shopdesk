@@ -1,5 +1,3 @@
-// A shop's poster for WhatsApp status, Instagram and TikTok (1080 × 1920), drawn on the phone from its announcement:
-// the shop's name, what's new, the discount and code, up to three products with their prices, and the shop's link.
 import { naira } from '../lib/money.js';
 import { photoUrl } from '../lib/photos.js';
 
@@ -29,7 +27,6 @@ function roundRect(c, x, y, w, h, r) {
   c.closePath();
 }
 
-// the photo fills the box, cropped to its middle
 function cover(c, img, x, y, w, h) {
   const s = Math.max(w / img.width, h / img.height);
   const sw = w / s;
@@ -37,7 +34,6 @@ function cover(c, img, x, y, w, h) {
   c.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
 }
 
-// the headline in as few lines as fit, as large as fits
 function fitLines(c, text, maxW, size) {
   const words = text.split(' ');
   for (let s = size; s >= 80; s -= 10) {
@@ -63,7 +59,6 @@ const afterOff = (price, off) =>
 const endsText = (d) =>
   'Ends ' + new Date(d + 'T12:00:00').toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' });
 
-// news: { kind, off, code, ends_on, body, products: [{ name, price, sale_price, photo_path }] }; shop: { name, slug }
 export async function makePoster(shop, news) {
   if (document.fonts && document.fonts.ready) await document.fonts.ready.catch(() => {});
   const cv = document.createElement('canvas');
@@ -75,7 +70,6 @@ export async function makePoster(shop, news) {
   c.fillRect(0, 0, W, H);
   c.textBaseline = 'alphabetic';
 
-  // the shop
   c.fillStyle = '#ead7c6';
   c.beginPath();
   c.arc(110, 130, 40, 0, Math.PI * 2);
@@ -89,7 +83,6 @@ export async function makePoster(shop, news) {
   c.font = `800 44px ${FONT}`;
   c.fillText(shop.name, 170, 146, W - 240);
 
-  // what's new
   let y = 330;
   const head = fitLines(c, HEAD[news.kind] || 'NEW', W - 140, 190);
   c.font = `900 ${head.size}px ${FONT}`;
@@ -98,7 +91,6 @@ export async function makePoster(shop, news) {
     c.fillText(l, 70, y);
   });
 
-  // the deal
   if (news.off) {
     y += 150;
     c.fillStyle = '#c2410c';
@@ -139,7 +131,6 @@ export async function makePoster(shop, news) {
     c.fillText(t, 94, y + 46);
   }
 
-  // up to three products
   const items = (news.products || []).slice(0, 3);
   const imgs = await Promise.all(items.map((p) => loadImage(photoUrl(p.photo_path))));
   const gap = 24;
@@ -180,7 +171,6 @@ export async function makePoster(shop, news) {
     c.textAlign = 'left';
   });
 
-  // the shop's link
   c.fillStyle = ink;
   roundRect(c, 70, H - 190, W - 140, 130, 30);
   c.fill();
@@ -193,7 +183,6 @@ export async function makePoster(shop, news) {
   return new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
 }
 
-// Shares the poster where the phone can (WhatsApp, Instagram…), otherwise saves it. Returns 'shared' or 'saved'.
 export async function sharePoster(blob, shop, text) {
   const file = new File([blob], `${shop.slug}-poster.png`, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {

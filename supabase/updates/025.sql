@@ -1,18 +1,14 @@
 -- 025: ShopDesk decides problems within 48 hours (both sides see when), writes in the order's chat while it decides
--- (both see it as "ShopDesk", and the decision lands there too), and Admin can find any customer to block them.
--- Run after 024. Safe to run more than once.
 
 alter table public.messages drop constraint if exists messages_sender_check;
 alter table public.messages add constraint messages_sender_check check (sender in ('shop', 'customer', 'shopdesk'));
 
--- ShopDesk decides within 48 hours of a problem coming to it (the customer asking, or the shop not answering in 48 hours).
 create or replace function public.problem_decide_by(p public.problems) returns timestamptz
 language sql immutable as $$
   select coalesce(p.escalated_at, p.created_at + interval '48 hours') + interval '48 hours';
 $$;
 
 revoke execute on function public.problem_decide_by(public.problems) from public, anon, authenticated;
-
 
 create or replace function public.get_order_public(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -35,7 +31,6 @@ language sql stable security definer set search_path = public as $$
     'pay_by', case when o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid then o.created_at + interval '48 hours' end,
     'can_cancel', coalesce(o.customer_id = auth.uid(), false) and o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid,
     'cancel_reason', o.cancel_reason, 'cancel_note', o.cancel_note,
-    -- the problem itself, only for the customer who placed the order
     'problem', case when o.customer_id is not null and o.customer_id = auth.uid() then (select jsonb_build_object(
         'kind', p.kind, 'details', p.details, 'photos', to_jsonb(p.photos), 'status', public.problem_status(p),
         'escalated_by', coalesce(p.escalated_by, case when public.problem_status(p) = 'with_shopdesk' and p.status = 'open' then 'no_reply' end),

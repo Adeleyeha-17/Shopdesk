@@ -1,5 +1,3 @@
-// /<shop-name>: a shop's order page. Customers pick products (and a size, when a product has them), sign in
-// (if they aren't already) and place the order.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -28,11 +26,15 @@ import { useMoneySwitches, money } from '../lib/moneyApi.js';
 import { PayWith, howsFor, lastHow, keepHow, onlineTotal } from '../shared/PayWays.jsx';
 import { VerifiedTick } from '../shared/VerifiedTick.jsx';
 
-// "₦8,000 ₦9,500": the price to pay, with the old one crossed out during a sale
-// an address that already says where it is near (saved with a landmark before)
 const LANDMARK = /\b(near|opposite|beside|behind|after|before|close to|by)\b/i;
-// A landmark that only repeats the street or area ("near Obawole" for an Obawole address) doesn't help the rider.
-const words = (s) => String(s || '').toLowerCase().replace(/\b(near|opposite|beside|behind|after|before|close to|by|the|street|st|road|rd|avenue|ave|close|estate|area)\b/g, ' ').match(/[a-z0-9]+/g) || [];
+const words = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(
+      /\b(near|opposite|beside|behind|after|before|close to|by|the|street|st|road|rd|avenue|ave|close|estate|area)\b/g,
+      ' ',
+    )
+    .match(/[a-z0-9]+/g) || [];
 function repeatsAddress(landmark, address) {
   const l = words(landmark);
   const a = new Set(words(address));
@@ -53,11 +55,8 @@ function Price({ x }) {
   );
 }
 
-// A product's sheet: what the shop says about it (with a bigger photo), then choosing a size, or how many.
-// Products without a description only open it to choose a size.
 function ProductSheet({ p, cart, set, onClose }) {
   const done = useRef(null);
-  // closing slides the sheet down first (a fifth of a second), then it goes
   const [closing, setClosing] = useState(false);
   const leaving = useRef(false);
   const close = useCallback(() => {
@@ -166,7 +165,6 @@ function ProductSheet({ p, cart, set, onClose }) {
               const k = p.id + ':' + o.id,
                 q = cart[k] || 0;
               return (
-                // the whole row is a big tap target: tapping it adds one of that size
                 <li
                   key={o.id}
                   className={o.stock > 0 ? (q > 0 ? 'on' : '') : 'out'}
@@ -186,11 +184,7 @@ function ProductSheet({ p, cart, set, onClose }) {
                     <div className="stepper">
                       {q > 0 && (
                         <>
-                          <button
-                            className="step"
-                            onClick={() => set(k, q - 1)}
-                            aria-label={`One less ${o.name}`}
-                          >
+                          <button className="step" onClick={() => set(k, q - 1)} aria-label={`One less ${o.name}`}>
                             −
                           </button>
                           <span className="qty">{q}</span>
@@ -220,8 +214,6 @@ function ProductSheet({ p, cart, set, onClose }) {
   );
 }
 
-// The search box's hint types out the shop's products one after another, like someone typing, until the customer
-// taps the box. Phones set to reduce motion just see "Search <shop>".
 function useTypingHint(names, plain, on) {
   const [hint, setHint] = useState(plain);
   const key = names.join('|');
@@ -248,12 +240,10 @@ function useTypingHint(names, plain, on) {
       t = setTimeout(tick, wait);
     }, 1400);
     return () => clearTimeout(t);
-    // names are compared by their text (key), so a fresh list of the same products doesn't restart it
   }, [key, plain, on]);
   return hint;
 }
 
-// The shop's latest news ("New: Coconut oil, 500ml"), above its products.
 function NewsStrip({ news }) {
   const p = (news.products || []).find((x) => x.photo_path);
   return (
@@ -267,45 +257,51 @@ function NewsStrip({ news }) {
   );
 }
 
-// /<shop>: the products; /<shop>/cart: the cart; /<shop>/checkout: who it's for, delivery, and placing the order.
 export function ShopPage({ slug, step = 'shop' }) {
   const checkout = step === 'checkout';
   const cartPage = step === 'cart';
-  const sw = useMoneySwitches(slug); // ShopDesk Delivery on: deliveries go with a courier and are paid online
+  const sw = useMoneySwitches(slug);
   const [state, setState] = useState({ loading: true, shop: null, products: [], error: null });
-  const [cart, setCart] = useState({}); // product id, or "product id:size id", -> how many (see cart.js)
-  const [cartNote, setCartNote] = useState(''); // what changed in a saved cart since last time
-  const [fol, setFol] = useState(null); // shop_follow: following, followers, this shop's latest news
-  const [askFollow, setAskFollow] = useState(false); // signed out and tapped Follow: sign in first
+  const [cart, setCart] = useState({});
+  const [cartNote, setCartNote] = useState('');
+  const [fol, setFol] = useState(null);
+  const [askFollow, setAskFollow] = useState(false);
   const [folErr, setFolErr] = useState('');
-  const restored = useRef(false); // the saved cart is read once, when the shop's products first arrive
+  const restored = useRef(false);
   const reading = useRef(false);
-  const [ready, setReady] = useState(false); // the saved cart has been read (so an empty cart really is empty)
-  const [saved, setSaved] = useState(null); // the customer's saved details, from their last order
+  const [ready, setReady] = useState(false);
+  const [saved, setSaved] = useState(null);
   const [editDetails, setEditDetails] = useState(false);
   const [editAddr, setEditAddr] = useState(false);
-  const [addrs, setAddrs] = useState([]); // their saved delivery addresses, used last first
+  const [addrs, setAddrs] = useState([]);
   const [addrSheet, setAddrSheet] = useState(false);
-  const [picking, setPicking] = useState(null); // the product whose sheet is open (its details, or its sizes)
-  const [find, setFind] = useState(''); // search this shop's products
-  const [inSearch, setInSearch] = useState(false); // the search box is being used
-  const [form, setForm] = useState({ name: '', phone: '', mode: 'delivery', address: '', area: '', landmark: '', note: '', payer: 'me' });
-  const [how, setHow] = useState(''); // how the customer pays: bank app, card, or straight to the shop
-  const [cp, setCp] = useState(null); // checkout_pay: can this shop be paid online, and ShopDesk's fee
+  const [picking, setPicking] = useState(null);
+  const [find, setFind] = useState('');
+  const [inSearch, setInSearch] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    mode: 'delivery',
+    address: '',
+    area: '',
+    landmark: '',
+    note: '',
+    payer: 'me',
+  });
+  const [how, setHow] = useState('');
+  const [cp, setCp] = useState(null);
   useEffect(() => {
     if (!checkout) return;
     supabase.rpc('checkout_pay', { p_slug: slug }).then(({ data, error }) => setCp(error ? null : data));
   }, [checkout, slug]);
-  const [codeOpen, setCodeOpen] = useState(false); // the discount code box
+  const [codeOpen, setCodeOpen] = useState(false);
   const [codeIn, setCodeIn] = useState('');
-  const [coupon, setCoupon] = useState(null); // the code that worked: { code, kind, value, min_total }
+  const [coupon, setCoupon] = useState(null);
   const [codeMsg, setCodeMsg] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
   const [areaOpen, setAreaOpen] = useState(false);
-  const [areaPicked, setAreaPicked] = useState(false); // they chose the area themselves: typing doesn't change it
-  // where this customer came from (Instagram, TikTok, a WhatsApp link...), for the shop's report
+  const [areaPicked, setAreaPicked] = useState(false);
   useEffect(() => noteSource(slug), [slug]);
-  // the shop hears that someone is looking (the database decides how often)
   useEffect(() => {
     supabase.rpc('note_visit', { p_slug: slug, p_visitor: visitorId() }).then(({ data }) => data === true && kick());
   }, [slug]);
@@ -313,12 +309,10 @@ export function ShopPage({ slug, step = 'shop' }) {
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [me, setMe] = useState(null);
-  const [isShop, setIsShop] = useState(null); // signed in as this shop's own owner: they can look, not order
-  const wide = useMedia(WIDE); // a laptop: the cart sits beside the products
-  const [mine, setMine] = useState([]); // this customer's orders with this shop, for Report this shop
+  const [isShop, setIsShop] = useState(null);
+  const wide = useMedia(WIDE);
+  const [mine, setMine] = useState([]);
   const [uid, setUid] = useState(null);
-  // Customers order from their account. Sign-in happens at checkout, so the cart is kept; then their saved details fill in.
-  // Shop owners can buy from other shops like anyone else; on their own shop's page they're told they can't order from it.
   useEffect(() => {
     const use = async (session) => {
       if (!session) {
@@ -327,7 +321,6 @@ export function ShopPage({ slug, step = 'shop' }) {
         setUid(null);
         return;
       }
-      // Ask both questions at once (is this a shop's account? any saved details?), then show the form already filled in.
       const [{ data: a }, { data: c }, list] = await Promise.all([
         supabase.rpc('my_account'),
         supabase.from('customers').select('name, phone, address, area').maybeSingle(),
@@ -336,7 +329,6 @@ export function ShopPage({ slug, step = 'shop' }) {
       const shopAccount = !!(a && a.shop_slug === slug);
       if (c && !shopAccount) setSaved(c);
       if (!shopAccount) setAddrs(list);
-      // the address used last comes first; before addresses were a list, it was the one saved with their details
       const home = list[0] || (c && c.address ? { address: c.address, area: c.area } : null);
       if ((c || home) && !shopAccount)
         setForm((f) => ({
@@ -353,7 +345,6 @@ export function ShopPage({ slug, step = 'shop' }) {
         supabase.rpc('my_orders').then(({ data }) => setMine((data || []).filter((o) => o.slug === slug)));
     };
     supabase.auth.getSession().then(({ data }) => use(data.session));
-    // Supabase calls must not run inside this callback (they can lock up), so run them just after it.
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
       setTimeout(() => use(session), 0);
     });
@@ -362,7 +353,6 @@ export function ShopPage({ slug, step = 'shop' }) {
   const loadShop = useCallback(
     () =>
       supabase.rpc('get_storefront', { p_slug: slug }).then(({ data, error }) => {
-        // a connection problem keeps the page's products if it had them, and says so; it never says the shop is closed
         if (error) setState((s) => ({ ...s, loading: false, error }));
         else
           setState({
@@ -377,8 +367,6 @@ export function ShopPage({ slug, step = 'shop' }) {
   useEffect(() => {
     loadShop();
   }, [loadShop]);
-  // the cart from last time (this browser's, or the account's from another phone), fitted to what's in stock now;
-  // from then on every change is kept
   useEffect(() => {
     if (reading.current || state.loading || !state.shop) return;
     reading.current = true;
@@ -398,7 +386,6 @@ export function ShopPage({ slug, step = 'shop' }) {
     if (restored.current) saveCart(slug, cart);
   }, [cart, slug]);
   useBusy(state.loading || busy);
-  // the Shops tab keeps this shop, with three of its product photos and a short line on what it sells
   useEffect(() => {
     if (!state.shop) return;
     const ps = state.products;
@@ -410,7 +397,6 @@ export function ShopPage({ slug, step = 'shop' }) {
       blurb: ps.length ? (ps.length > 1 ? `${ps[0].name} and ${ps.length - 1} more` : ps[0].name) : '',
     });
   }, [state.shop, state.products, slug]);
-  // and what's in its cart comes to (shown on the Shops tab)
   const subNow = useRef(0);
   useEffect(() => {
     if (ready) noteShop(slug, { cartTotal: subNow.current });
@@ -420,13 +406,11 @@ export function ShopPage({ slug, step = 'shop' }) {
     'Search ' + (state.shop ? state.shop.name : 'this shop'),
     step === 'shop' && !find && !inSearch,
   );
-  // a shop writes about another order while they browse: a pop-up, and the count on My orders
   const inbox = useInbox(uid, { title: state.shop ? state.shop.name : 'ShopDesk' });
   const cartAlerts = inbox.cartCount;
   useEffect(() => {
     if (cartAlerts && (cartPage || checkout)) inbox.unread.markRead(null, 'cart_reminder');
   }, [cartAlerts, cartPage, checkout]); // eslint-disable-line react-hooks/exhaustive-deps
-  // following this shop, and its latest news
   const shopSlug = state.shop && state.shop.slug;
   useEffect(() => {
     if (!shopSlug) return;
@@ -442,15 +426,9 @@ export function ShopPage({ slug, step = 'shop' }) {
     if (error) setFolErr(errText(error));
     else setFol(data);
   }
-  // a sheet that finishes closing after another one opened leaves the new one open
   const closeSheet = useCallback((id) => setPicking((x) => (x === id ? null : x)), []);
-  // the bar at the bottom on the shop and the cart (not on checkout)
   const tabs = checkout ? null : (
-    <CustomerTabs
-      active={step === 'cart' ? 'cart' : 'shops'}
-      unread={inbox.count}
-      shopNews={inbox.shopCount}
-    />
+    <CustomerTabs active={step === 'cart' ? 'cart' : 'shops'} unread={inbox.count} shopNews={inbox.shopCount} />
   );
 
   if (state.loading)
@@ -478,21 +456,23 @@ export function ShopPage({ slug, step = 'shop' }) {
       </Page>
     );
   const { shop, products } = state;
-  // the cart, line by line: a product, or a product in one size
   const lines = [];
   products.forEach((p) => {
     if (options(p).length)
       options(p).forEach((o) => {
         const q = cart[p.id + ':' + o.id] || 0;
-        if (q > 0)
-          lines.push({ key: p.id + ':' + o.id, p, o, q, price: payPrice(o), name: `${p.name} · ${o.name}` });
+        if (q > 0) lines.push({ key: p.id + ':' + o.id, p, o, q, price: payPrice(o), name: `${p.name} · ${o.name}` });
       });
     else if (cart[p.id] > 0) lines.push({ key: p.id, p, q: cart[p.id], price: payPrice(p), name: p.name });
   });
   const sub = lines.reduce((a, l) => a + l.q * l.price, 0);
-  // what the code takes off, worked out the same way as the database (which checks it again when the order is placed)
-  const off = !coupon || sub < coupon.min_total ? 0
-    : Math.max(0, Math.min(coupon.kind === 'percent' ? Math.floor((sub * coupon.value) / 100) : coupon.value, sub - 100));
+  const off =
+    !coupon || sub < coupon.min_total
+      ? 0
+      : Math.max(
+          0,
+          Math.min(coupon.kind === 'percent' ? Math.floor((sub * coupon.value) / 100) : coupon.value, sub - 100),
+        );
   const due = sub - off;
   subNow.current = sub;
   const sheet = picking && products.find((p) => p.id === picking);
@@ -501,9 +481,6 @@ export function ShopPage({ slug, step = 'shop' }) {
     ? products.filter((p) => (p.name + ' ' + (p.description || '')).toLowerCase().includes(words))
     : products;
   const custPays = shop.delivery_paid_by === 'customer';
-  // Paying for yourself: by bank app or card when this shop can be paid online (a ShopDesk Delivery order is paid online
-  // only), or straight to the shop. It's paid right after it's placed when the total is already known: a pick-up, or a
-  // delivery the shop doesn't charge for.
   const hows = cp && cp.online ? howsFor((sw.delivery && form.mode === 'delivery') || !!sw.owes) : [];
   const chosen = hows.length ? (hows.includes(how) ? how : lastHow(hows)) : 'shop';
   const payNow = form.payer !== 'other' && chosen !== 'shop' && (form.mode === 'pickup' || (!sw.delivery && !custPays));
@@ -516,7 +493,6 @@ export function ShopPage({ slug, step = 'shop' }) {
   const toShop = () => navigate('/' + slug);
   const toCart = () => navigate('/' + slug + '/cart');
   const toCheckout = () => navigate('/' + slug + '/checkout');
-  // the top bar on every page of the shop: the shop's name (back to the shop) and My orders
   const top = { title: shop.name, titleHref: '/' + slug, tabs };
   const foot = (
     <footer className="page-foot">
@@ -529,9 +505,11 @@ export function ShopPage({ slug, step = 'shop' }) {
       <a href="/terms">Terms</a>
     </footer>
   );
-  // returning customers see their saved details in one line, with Change; first-timers fill them in
   const detailsForm = editDetails || !(saved && saved.name && saved.phone);
-  const addrForm = editAddr || !(form.address && (addrs.length || (saved && saved.address))) || (form.mode === 'delivery' && !LANDMARK.test(form.address));
+  const addrForm =
+    editAddr ||
+    !(form.address && (addrs.length || (saved && saved.address))) ||
+    (form.mode === 'delivery' && !LANDMARK.test(form.address));
 
   async function applyCode() {
     const c = codeIn.replace(/\s/g, '').toUpperCase();
@@ -568,7 +546,6 @@ export function ShopPage({ slug, step = 'shop' }) {
       setMsg('Add your phone number.');
       return;
     }
-    // a rider has to find them: a full address, the area, and a landmark (a saved address may already have one)
     const street = form.address.trim();
     const marked = LANDMARK.test(street);
     if (form.mode === 'delivery') {
@@ -588,7 +565,10 @@ export function ShopPage({ slug, step = 'shop' }) {
         return;
       }
     }
-    const address = form.mode !== 'delivery' || marked ? street : (street + (LANDMARK.test(form.landmark) ? ', ' : ', near ') + form.landmark.trim()).slice(0, 160);
+    const address =
+      form.mode !== 'delivery' || marked
+        ? street
+        : (street + (LANDMARK.test(form.landmark) ? ', ' : ', near ') + form.landmark.trim()).slice(0, 160);
     setBusy(true);
     setMsg('');
     const { data, error } = await supabase.rpc('place_order', {
@@ -599,7 +579,6 @@ export function ShopPage({ slug, step = 'shop' }) {
     setBusy(false);
     if (error) {
       setMsg(errText(error));
-      // something sold out or changed meanwhile: show today's stock and fit the cart to it
       if (error.code === 'P0001') {
         const fresh = await supabase.rpc('get_storefront', { p_slug: slug });
         if (!fresh.error && fresh.data) {
@@ -614,13 +593,10 @@ export function ShopPage({ slug, step = 'shop' }) {
     rememberOrder(data.token);
     clearCart(slug);
     kick();
-    // someone else paying: the order page opens on the pay link to send them; paying yourself: the order page remembers how
     try {
       if (form.payer === 'other') sessionStorage.setItem('sd-ask-' + data.token, '1');
       else if (hows.length) sessionStorage.setItem('sd-how-' + data.token, chosen);
-    } catch {
-      /* without storage the order page still has both */
-    }
+    } catch {}
     if (form.payer !== 'other' && hows.length) keepHow(chosen);
     if (payNow) {
       setBusy(true);
@@ -629,13 +605,12 @@ export function ShopPage({ slug, step = 'shop' }) {
         window.location.assign(r.url);
         return;
       } catch {
-        setBusy(false); // the order page offers the same choice again
+        setBusy(false);
       }
     }
     navigate('/o/' + data.token);
   }
 
-  // one line of the cart: photo, name, price, and − / + (the cart page, and beside the products on a laptop)
   const cartLine = (l) => {
     const left = l.o ? l.o.stock : l.p.stock;
     return (
@@ -721,7 +696,11 @@ export function ShopPage({ slug, step = 'shop' }) {
                   {shop.verified && <VerifiedTick />}
                 </h2>
                 {fol && !fol.mine && (
-                  <button className={'follow-btn' + (fol.following ? ' on' : '')} aria-pressed={fol.following} onClick={toggleFollow}>
+                  <button
+                    className={'follow-btn' + (fol.following ? ' on' : '')}
+                    aria-pressed={fol.following}
+                    onClick={toggleFollow}
+                  >
                     {fol.following ? 'Following' : 'Follow'}
                   </button>
                 )}
@@ -786,7 +765,7 @@ export function ShopPage({ slug, step = 'shop' }) {
                     : cart[p.id] || 0;
                   const pf = priceFrom(p);
                   const sale = opts.length ? pf.sale : onSale(p);
-                  const about = !!(p.description || '').trim(); // the photo and name open its details
+                  const about = !!(p.description || '').trim();
                   const details = about ? () => setPicking(p.id) : undefined;
                   return (
                     <div className="pcard" key={p.id}>
@@ -858,9 +837,7 @@ export function ShopPage({ slug, step = 'shop' }) {
                             <Price x={p} />
                           )}
                         </span>
-                        {!opts.length && p.stock > 0 && p.stock <= 3 && (
-                          <span className="sub">{p.stock} left</span>
-                        )}
+                        {!opts.length && p.stock > 0 && p.stock <= 3 && <span className="sub">{p.stock} left</span>}
                       </div>
                       {opts.length > 0 && p.stock > 0 ? (
                         <button className="linkbtn optnames" onClick={() => setPicking(p.id)}>
@@ -910,9 +887,7 @@ export function ShopPage({ slug, step = 'shop' }) {
             </svg>
           </span>
           <h2>Your cart is empty</h2>
-          {cartNote ? (
-            <p className="note cart-note">{cartNote}</p>
-          ) : null}
+          {cartNote ? <p className="note cart-note">{cartNote}</p> : null}
           <button className="btn" onClick={toShop}>
             Start shopping
           </button>
@@ -921,7 +896,6 @@ export function ShopPage({ slug, step = 'shop' }) {
       </Page>
     );
 
-  // ---------- the cart: what's in it, how many of each, and on to checkout ----------
   if (cartPage)
     return (
       <Page {...top}>
@@ -941,9 +915,7 @@ export function ShopPage({ slug, step = 'shop' }) {
         )}
         {cartNote && <p className="note cart-note">{cartNote}</p>}
         <section className="card boxed cart" aria-label="Your cart">
-          <ul className="oitems">
-            {lines.map(cartLine)}
-          </ul>
+          <ul className="oitems">{lines.map(cartLine)}</ul>
           <div className="row">
             <span className="sub">Items</span>
             <span className="num">{naira(sub)}</span>
@@ -965,9 +937,14 @@ export function ShopPage({ slug, step = 'shop' }) {
       </Page>
     );
 
-  // ---------- checkout: three cards (you, delivery, your order), with the total and Place order fixed at the bottom ----------
   const feeText =
-    form.mode === 'pickup' ? 'None (pick-up)' : custPays ? (sw.delivery ? 'Courier price, added next' : 'The shop adds it') : 'Free';
+    form.mode === 'pickup'
+      ? 'None (pick-up)'
+      : custPays
+        ? sw.delivery
+          ? 'Courier price, added next'
+          : 'The shop adds it'
+        : 'Free';
   const plusDelivery = form.mode === 'delivery' && custPays;
   const canOrder = !!me && !isShop;
   return (
@@ -1075,7 +1052,6 @@ export function ShopPage({ slug, step = 'shop' }) {
                     value={form.address}
                     onChange={(e) => {
                       const address = e.target.value;
-                      // the area comes from what they type ("…, Lekki Phase 1"), unless they picked one themselves
                       setForm((f) => ({ ...f, address, area: areaPicked ? f.area : areaIn(address) }));
                     }}
                     placeholder="House number, street and area"
@@ -1155,12 +1131,22 @@ export function ShopPage({ slug, step = 'shop' }) {
           <section className="card boxed co-card" aria-label="Who's paying">
             <h2 className="co-title">Who’s paying?</h2>
             <div className="choices tiles" role="radiogroup" aria-label="Who's paying">
-              <button className="choice" role="radio" aria-checked={form.payer !== 'other'} onClick={() => setForm({ ...form, payer: 'me' })}>
+              <button
+                className="choice"
+                role="radio"
+                aria-checked={form.payer !== 'other'}
+                onClick={() => setForm({ ...form, payer: 'me' })}
+              >
                 <strong>Myself</strong>
                 <span>Pay on the next page</span>
                 <i aria-hidden="true" />
               </button>
-              <button className="choice" role="radio" aria-checked={form.payer === 'other'} onClick={() => setForm({ ...form, payer: 'other' })}>
+              <button
+                className="choice"
+                role="radio"
+                aria-checked={form.payer === 'other'}
+                onClick={() => setForm({ ...form, payer: 'other' })}
+              >
                 <strong>Someone else</strong>
                 <span>Get a link to send them</span>
                 <i aria-hidden="true" />

@@ -1,11 +1,4 @@
 -- 045: ShopDesk never pays for delivery out of its own pocket.
---   * A courier is booked only if it costs no more than the delivery money the order still has.
---   * orders.courier_spent: what couriers have been paid for an order. A booking the courier brings back stays spent, so
---     it can't be booked again with ShopDesk Delivery (the shop sends it with its own rider), and that money isn't
---     refunded when an order that wasn't sent is cancelled.
---   * Refunds: ShopDesk covers only delivery money it still has; the rest comes off the shop's next online sales.
---   * Change courier is gone: Shipbubble can only cancel bookings made for a later day.
--- Run after 044. Safe to run more than once.
 alter table public.orders add column if not exists courier_spent integer not null default 0 check (courier_spent >= 0);
 update public.orders o set courier_spent = sh.cost from public.shipments sh where sh.order_id = o.id and o.courier_spent = 0 and sh.cost > 0;
 
@@ -63,7 +56,6 @@ begin
   if st in ('completed', 'delivered') and v.status = 'out' then
     update public.orders set status = 'delivered', done_at = now(), received_by = 'shop' where id = v.id;
   elsif st in ('cancelled', 'returned') and v.status = 'out' then
-    -- a cancelled booking goes back into the courier wallet; one the courier brought back stays spent
     update public.orders set status = 'paid', out_at = null, deliver_by = null, rider_name = '', rider_phone = '', back_at = now(),
       courier_spent = greatest(courier_spent - case when st = 'cancelled' then sh.cost else 0 end, 0) where id = v.id;
     delete from public.shipments where order_id = v.id;
@@ -93,8 +85,6 @@ begin
   select * into v from public.orders where id = p_order for update;
   if not found or v_left < 1 then return 0; end if;
   v_code := public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id);
-  -- A refund comes off the items' money first, then delivery. ShopDesk covers the delivery part only out of the delivery
-  -- money it still has (paid for delivery, less what couriers were paid and what ShopDesk already sent back).
   select coalesce(sum(amount - coalesce(refund_amount, 0)), 0) - coalesce(sum(delivery_part), 0), coalesce(sum(delivery_part), 0)
     into v_items, v_deliv from public.online_payments where order_id = v.id and status = 'paid';
   v_done := coalesce((select sum(amount) from public.refunds where order_id = v.id), 0);
@@ -104,8 +94,6 @@ begin
     v_room := public.refund_room(p);
     continue when v_room <= 0;
     v_take := least(v_left, v_room);
-    -- what ShopDesk covers: the delivery part of this refund, out of the delivery money it still has. The shop owes back
-    -- the rest. A payment that wasn't split and paid off no debt never reached the shop: ShopDesk still has it.
     v_shop := least(greatest(v_done + v_take - greatest(v_done, v_items), 0), v_free);
     v_free := v_free - v_shop;
     v_shop := case when p.split or coalesce(p.debt_part, 0) > 0 then v_take - v_shop else 0 end;
@@ -148,7 +136,6 @@ begin
     if r.since < now() - interval '5 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
-      -- delivery money already spent on a courier that brought it back doesn't go back
       v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 5 days');
       perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 5 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');

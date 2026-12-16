@@ -1,6 +1,3 @@
-// Shop tab > Announcements: tell your customers about a new product, a sale, Black Friday or a restock. It reaches
-// everyone who follows the shop and everyone who has ordered from it (unless they unfollowed), as a phone alert, on the
-// shop's page and in their Shops tab. One a day. ShopDesk makes a poster for WhatsApp status and Instagram from it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { photoUrl } from '../lib/photos.js';
@@ -64,7 +61,6 @@ function Poster({ shop, news, say, onDone }) {
   );
 }
 
-// a quick sale from the Sales tab opens the form ready: Sale, its code and end date, the newest products picked
 function takeHandoff() {
   try {
     const h = JSON.parse(sessionStorage.getItem(HANDOFF) || 'null');
@@ -79,7 +75,12 @@ function NewsForm({ shop, products, audience, preset, say, onPosted, onCancel })
   const live = products.filter((p) => p.active !== false);
   const [kind, setKind] = useState((preset && preset.kind) || 'new');
   const [picked, setPicked] = useState(() =>
-    preset ? live.filter((p) => p.photo_path && p.stock > 0).slice(0, 3).map((p) => p.id) : [],
+    preset
+      ? live
+          .filter((p) => p.photo_path && p.stock > 0)
+          .slice(0, 3)
+          .map((p) => p.id)
+      : [],
   );
   const [codes, setCodes] = useState([]);
   const [coupon, setCoupon] = useState(preset && preset.coupon ? String(preset.coupon) : '');
@@ -88,9 +89,11 @@ function NewsForm({ shop, products, audience, preset, say, onPosted, onCancel })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => {
-    supabase.rpc('shop_coupons').then(({ data }) =>
-      setCodes((data || []).filter((c) => c.active && !c.ended && !(c.max_uses && c.uses >= c.max_uses))),
-    );
+    supabase
+      .rpc('shop_coupons')
+      .then(({ data }) =>
+        setCodes((data || []).filter((c) => c.active && !c.ended && !(c.max_uses && c.uses >= c.max_uses))),
+      );
   }, []);
   const toggle = (id) =>
     setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length >= 6 ? x : [...x, id]));
@@ -115,14 +118,23 @@ function NewsForm({ shop, products, audience, preset, say, onPosted, onCancel })
     <div className="promo-form news-form">
       <div className="choices tiles" role="radiogroup" aria-label="What's new?">
         {KINDS.map(([k, label]) => (
-          <button key={k} type="button" className="choice" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>
+          <button
+            key={k}
+            type="button"
+            className="choice"
+            role="radio"
+            aria-checked={kind === k}
+            onClick={() => setKind(k)}
+          >
             <strong>{label}</strong>
             <i aria-hidden="true" />
           </button>
         ))}
       </div>
       <div className="field">
-        <span className="label">Products {picked.length > 0 && <span className="sub">· {picked.length} picked</span>}</span>
+        <span className="label">
+          Products {picked.length > 0 && <span className="sub">· {picked.length} picked</span>}
+        </span>
         <div className="news-picks">
           {live.map((p) => (
             <button
@@ -173,7 +185,11 @@ function NewsForm({ shop, products, audience, preset, say, onPosted, onCancel })
       {err && <p className="err">{err}</p>}
       <div className="btns">
         <button className="btn" onClick={post} disabled={busy || !picked.length}>
-          {busy ? 'Sending…' : audience > 0 ? `Announce to ${audience} customer${audience === 1 ? '' : 's'}` : 'Announce'}
+          {busy
+            ? 'Sending…'
+            : audience > 0
+              ? `Announce to ${audience} customer${audience === 1 ? '' : 's'}`
+              : 'Announce'}
         </button>
         <button className="btn ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -186,7 +202,7 @@ function NewsForm({ shop, products, audience, preset, say, onPosted, onCancel })
 export function Announce({ shop, products, say }) {
   const [d, setD] = useState(null);
   const [preset] = useState(takeHandoff);
-  const [mode, setMode] = useState(preset ? 'new' : ''); // '' | 'new' | poster for an announcement id
+  const [mode, setMode] = useState(preset ? 'new' : '');
   const [just, setJust] = useState(null);
   const box = useRef(null);
   const opened = useRef(false);
@@ -216,7 +232,11 @@ export function Announce({ shop, products, say }) {
           </p>
         </div>
         {!mode && !just && (
-          <button className="btn small ghost" onClick={() => setMode('new')} disabled={d.posted_today || shop.status !== 'active'}>
+          <button
+            className="btn small ghost"
+            onClick={() => setMode('new')}
+            disabled={d.posted_today || shop.status !== 'active'}
+          >
             {d.posted_today ? 'Next one tomorrow' : 'New'}
           </button>
         )}

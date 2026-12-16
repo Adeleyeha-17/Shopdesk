@@ -1,6 +1,4 @@
 -- 047: what a shop owes keeps coming off its next online sales with no time limit. A shop that owes and has had nothing
--- taken off its sales for 14 days is reminded (and the admin told), then every 7 days until it's cleared. It can pay it off
--- online from its dashboard, and the admin can record a transfer it sent. Run after 046.
 
 alter table public.shops add column if not exists debt_reminded_at timestamptz;
 
@@ -18,7 +16,6 @@ create index if not exists debt_payments_shop on public.debt_payments (shop_id);
 alter table public.debt_payments enable row level security;
 revoke all on public.debt_payments from anon, authenticated;
 
--- money a shop pays back clears its debts oldest first; returns how much of it went on debts
 create or replace function public.debt_apply(p_shop uuid, p_amount int) returns int
 language plpgsql security definer set search_path = public as $$
 declare d record; v_left int := greatest(p_amount, 0); v_take int;
@@ -32,7 +29,6 @@ begin
   return greatest(p_amount, 0) - v_left;
 end $$;
 
--- when a shop's debt last moved: its newest open debt, the last sale something was kept from, or the last time it paid
 create or replace function public.shop_debt_moved(p_shop uuid) returns timestamptz
 language sql stable security definer set search_path = public as $$
   select greatest(
@@ -41,7 +37,6 @@ language sql stable security definer set search_path = public as $$
     (select max(paid_at) from public.debt_payments where shop_id = p_shop and status = 'paid'));
 $$;
 
--- the signed-in shop starts paying off everything it owes, online
 create or replace function public.money_start_debt_payment(p_ref text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; v_left int;
@@ -55,7 +50,6 @@ begin
     'shop', jsonb_build_object('id', s.id, 'name', s.name, 'slug', s.slug));
 end $$;
 
--- the gateway says the shop paid: it comes off what it owes, oldest first. Safe to run more than once.
 create or replace function public.money_debt_paid(p_ref text, p_kobo bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.debt_payments; s public.shops; v_got int; v_used int; v_left int;
@@ -83,7 +77,6 @@ begin
   return jsonb_build_object('paid', v_got, 'left', v_left);
 end $$;
 
--- Admin: a shop sent what it owes by transfer
 create or replace function public.admin_debt_paid(p_shop uuid, p_amount int) returns int
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; v_used int; v_left int;
@@ -135,7 +128,6 @@ begin
     if r.since < now() - interval '7 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
-      -- delivery money already spent on a courier that brought it back doesn't go back
       v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 7 days');
       perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 7 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');
@@ -161,7 +153,6 @@ begin
     update public.shipments set stall_warned_at = now() where order_id = r.order_id;
     n := n + 1;
   end loop;
-  -- a shop that owes and has had nothing taken off its sales for 14 days: reminded (and the admin told), then every 7 days
   for r in
     select s.id, s.owner_id, s.name, public.shop_debt_left(s.id) as owed
     from public.shops s

@@ -1,10 +1,8 @@
-// Overview: the headline numbers, what needs you, and growth charts.
 import React from 'react';
 import { naira } from '../lib/money.js';
 import { short, k } from './adminHelpers.js';
 import { BarChart } from './BarChart.jsx';
 
-// ---------- Overview ----------
 export function OverviewPage({ d, go, setModal }) {
   const { o, growth, attention } = d;
   const open = o.shops.filter((s) => s.open).length;
@@ -32,12 +30,7 @@ export function OverviewPage({ d, go, setModal }) {
           'attention',
           attention.length > 0,
         )}
-        {tile(
-          'Waiting for approval',
-          o.shops_pending,
-          o.shops_pending ? 'applications' : 'none',
-          'applications',
-        )}
+        {tile('Waiting for approval', o.shops_pending, o.shops_pending ? 'applications' : 'none', 'applications')}
         {tile('Open shops', open, `${o.shops_total} shops in all`, 'shops')}
         {tile('Orders this week', o.orders_7d, `${o.orders_today} today`)}
         {tile('Money confirmed', naira(o.paid_value_7d), 'this week, all shops')}

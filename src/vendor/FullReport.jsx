@@ -1,7 +1,3 @@
-// The Full report: the Sales tab's numbers as tables, one sheet at a time, the same sheets as the Excel file.
-// Every table sorts by tapping a column, has a search box when it's long, and a totals row that adds up what's
-// showing (so a search gives the total for just those rows). Tapping an order opens it; customers have a Message
-// button.
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -30,8 +26,7 @@ const STATUS = {
   delivered: 'Delivered',
   cancelled: 'Cancelled',
 };
-const dShort = (t) =>
-  new Date(t).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: '2-digit' });
+const dShort = (t) => new Date(t).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: '2-digit' });
 const pct = (x) => `${Math.round(x * 100)}%`;
 const fmt = (t, v) =>
   v == null || v === ''
@@ -46,10 +41,8 @@ const fmt = (t, v) =>
             ? Number(v).toLocaleString('en-NG')
             : v;
 
-// A table that sorts, searches and totals what's showing.
-//   cols: [{ k, label, t: 'money' | 'int' | 'pct' | 'date' | 'text', sum, render }]
 function Table({ cols, rows, onRow, searchable, sortBy, empty = 'Nothing here for this period.' }) {
-  const [sort, setSort] = useState(sortBy || null); // [key, 1 | -1]
+  const [sort, setSort] = useState(sortBy || null);
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase();
@@ -105,9 +98,7 @@ function Table({ cols, rows, onRow, searchable, sortBy, empty = 'Nothing here fo
                       className={c.t && c.t !== 'text' ? 'r' : ''}
                       aria-sort={on ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}
                     >
-                      <button
-                        onClick={() => setSort(on ? [c.k, -sort[1]] : [c.k, c.t && c.t !== 'text' ? -1 : 1])}
-                      >
+                      <button onClick={() => setSort(on ? [c.k, -sort[1]] : [c.k, c.t && c.t !== 'text' ? -1 : 1])}>
                         {c.label}
                         <span className="rt-arrow" aria-hidden="true">
                           {on ? (sort[1] > 0 ? '▲' : '▼') : ''}
@@ -126,10 +117,7 @@ function Table({ cols, rows, onRow, searchable, sortBy, empty = 'Nothing here fo
                   onClick={onRow ? () => onRow(r) : undefined}
                 >
                   {cols.map((c) => (
-                    <td
-                      key={c.k}
-                      className={(c.t && c.t !== 'text' ? 'r num' : '') + (c.cls ? ' ' + c.cls(r) : '')}
-                    >
+                    <td key={c.k} className={(c.t && c.t !== 'text' ? 'r num' : '') + (c.cls ? ' ' + c.cls(r) : '')}>
                       {c.render ? c.render(r) : fmt(c.t, r[c.k])}
                     </td>
                   ))}
@@ -161,7 +149,6 @@ function Table({ cols, rows, onRow, searchable, sortBy, empty = 'Nothing here fo
   );
 }
 
-// The small button on a row that writes to that customer inside ShopDesk
 const sendButton = (label, onClick, disabled) => (
   <button
     className="send-btn"
@@ -179,7 +166,6 @@ const sendButton = (label, onClick, disabled) => (
 export function FullReport({ r, shop, sheet, setSheet, onClose, addOut, say, reload, download, openOrder }) {
   const m = r.money;
   const s = r.s;
-  // Back (the phone's or the arrow) closes the report instead of leaving the shop's app
   useEffect(() => {
     const before = window.scrollY;
     window.scrollTo(0, 0);
@@ -193,7 +179,6 @@ export function FullReport({ r, shop, sheet, setSheet, onClose, addOut, say, rel
   const first = (name) => String(name || '').split(' ')[0];
   const helloText = (c) =>
     `Hi ${first(c.name)}, we miss you at ${shop.name}! New stock just came in. Tap to have a look.`;
-  // writing to a customer inside ShopDesk: a message goes to their Shops tab
   const [compose, setCompose] = useState(null);
   const message = (c) =>
     setCompose({
@@ -218,7 +203,6 @@ export function FullReport({ r, shop, sheet, setSheet, onClose, addOut, say, rel
     }
   }
 
-  // day by day; without money out the running total is simply money in adding up
   let runIn = 0;
   const daily = r.cashBook.map((d) => ({
     ...d,
@@ -281,8 +265,7 @@ export function FullReport({ r, shop, sheet, setSheet, onClose, addOut, say, rel
         </div>
         {r.goal.amount > 0 && (
           <p className="note">
-            {r.goal.month} goal {naira(r.goal.amount)}: {naira(r.goal.soFar)} in (
-            {Math.round(r.goal.share * 100)}%)
+            {r.goal.month} goal {naira(r.goal.amount)}: {naira(r.goal.soFar)} in ({Math.round(r.goal.share * 100)}%)
             {r.goal.pace != null ? `, heading for ${naira(r.goal.pace)}` : ''}.
           </p>
         )}

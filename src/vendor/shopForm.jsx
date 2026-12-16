@@ -1,12 +1,7 @@
-// The shop details form (name, link, bank account, WhatsApp, what you sell, where you are),
-// used when a vendor sets up their shop and again on the Shop tab. Typing the account number finds its bank and the name on
-// it (see useAccountCheck).
 import React, { useEffect, useRef, useState } from 'react';
 import { slugify } from '../lib/helpers.js';
 import { money } from '../lib/moneyApi.js';
 
-// Where customers pay. Named banks can take online payments (Paystack pays the shop's account); "Other bank" can't.
-// The money server function matches these names to Paystack's bank list (supabase/functions/money), so keep the two in step.
 export const POPULAR_BANKS = ['OPay', 'Moniepoint', 'Kuda', 'PalmPay'];
 export const OTHER_BANKS = [
   'Access Bank',
@@ -44,8 +39,6 @@ export const OTHER_BANKS = [
 ];
 export const BANKS = [...POPULAR_BANKS, ...OTHER_BANKS, 'Other bank'];
 
-// While the link name is being typed, a dash at the end stays, so "rose-perfumes" can be typed letter by letter.
-// It is tidied (no dash at either end) for the preview, the check and the save.
 const slugTyping = (s) =>
   String(s || '')
     .toLowerCase()
@@ -55,10 +48,6 @@ const slugTyping = (s) =>
     .slice(0, 30);
 const cleanSlug = (s) => String(s || '').replace(/-+$/, '');
 
-// Once the account number has 10 digits, ShopDesk finds which bank it is at and the name on it (through whichever payment
-// company has live keys: Paystack, Flutterwave or Monnify) and fills
-// them in. If the shop picks its bank itself, only that bank is checked. The number a shop already saved isn't checked again
-// until it changes. Quiet when the check isn't available (no live keys yet, or offline).
 function useAccountCheck(v, set) {
   const [c, setC] = useState({ state: 'idle' });
   const picked = useRef(false);

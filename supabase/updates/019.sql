@@ -1,6 +1,4 @@
 -- 019: live tracking for the shop's own riders. The shop sends its rider a private link; while the rider's page is open it
--- shares the phone's location, and the customer and the shop see the rider on a map on the order. Run after 018. Safe to run
--- more than once.
 
 alter table public.orders add column if not exists rider_token uuid unique;
 create table if not exists public.rider_spots (
@@ -13,7 +11,6 @@ create table if not exists public.rider_spots (
 alter table public.rider_spots enable row level security;
 revoke all on public.rider_spots from anon, authenticated;
 
--- The shop gets the rider link for an order that's with its own rider.
 create or replace function public.rider_link(p_order bigint) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); t uuid;
@@ -25,7 +22,6 @@ begin
   return t;
 end $$;
 
--- The rider's page: where it's going and who to call, while it's on its way.
 create or replace function public.rider_job(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select case when o.status <> 'out' then jsonb_build_object('done', true, 'status', o.status, 'shop', s.name)
@@ -37,7 +33,6 @@ language sql stable security definer set search_path = public as $$
   where o.rider_token = p_token and o.mode = 'delivery';
 $$;
 
--- The rider's phone sends where it is (every few seconds while the page is open).
 create or replace function public.rider_ping(p_token uuid, p_lat double precision, p_lng double precision, p_accuracy real default null) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare v public.orders;
@@ -52,7 +47,6 @@ begin
   return true;
 end $$;
 
--- Where the rider is now, for the customer (by order link) or the shop (by order), while it's on its way and fresh (30 minutes).
 create or replace function public.order_live(p_token uuid default null, p_order bigint default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare v public.orders; sp public.rider_spots;

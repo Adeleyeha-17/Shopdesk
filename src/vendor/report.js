@@ -1,9 +1,3 @@
-// The shop's sales report: every number on the Sales tab, in the Full report and in the Excel file, worked out
-// in one place so the three always agree.
-//   loadReport()  reads the orders, payments and money out from the start of last year until now
-//   buildReport() turns them into the report for one period
-// "Sales" here means money that reached the shop for its goods (delivery fees left out: they're the rider's),
-// counted when the money comes in. "Order value" is what orders were placed for, paid or not.
 import { supabase } from '../lib/database.js';
 import { DAY, startOfDay } from '../lib/dates.js';
 import { owes, toPay } from '../lib/money.js';
@@ -34,7 +28,6 @@ export const outKind = (k) => (OUT_KINDS.find(([x]) => x === k) || OUT_KINDS[OUT
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DONE = ['paid', 'out', 'delivered'];
 
-// Loads every page of a list (the database sends at most 1,000 rows at a time).
 async function fetchAll(makeQuery) {
   const out = [];
   for (let from = 0; from < 200000; from += 1000) {
@@ -46,7 +39,6 @@ async function fetchAll(makeQuery) {
   return out;
 }
 
-// Everything the report needs, from 1 January last year (so "This year" can be compared with last year).
 export async function loadReport(now = Date.now()) {
   const since = new Date(new Date(now).getFullYear() - 1, 0, 1).toISOString();
   const [orders, payments, moneyOut] = await Promise.all([
@@ -69,29 +61,22 @@ export async function loadReport(now = Date.now()) {
         .order('id'),
     ),
     fetchAll(() =>
-      supabase
-        .from('money_out')
-        .select('*')
-        .gte('spent_on', since.slice(0, 10))
-        .order('spent_on', { ascending: true }),
-    ).catch(() => []), // before the database update that adds money out, the report works without it
+      supabase.from('money_out').select('*').gte('spent_on', since.slice(0, 10)).order('spent_on', { ascending: true }),
+    ).catch(() => []),
   ]);
   return { orders, payments, moneyOut, since: Date.parse(since), at: now };
 }
 
-// A period picked by the shop: one of the usual ones, or their own dates (from and to are 'YYYY-MM-DD').
 export function reportPeriod(key, custom, now = Date.now()) {
   if (key !== 'custom' || !custom) return periodFor(key, now);
   const [fy, fm, fd] = custom.from.split('-').map(Number);
   const [ty, tm, td] = custom.to.split('-').map(Number);
   const start = +new Date(fy, fm - 1, fd);
   const finish = Math.min(+new Date(ty, tm - 1, td + 1), now);
-  const end = finish === now ? now : finish - 1; // the last moment counted: the end of the last day, or now
+  const end = finish === now ? now : finish - 1;
   const days = Math.max(1, Math.round((+new Date(ty, tm - 1, td + 1) - start) / DAY));
   const slots = [];
-  for (let i = 0; i < days; i++)
-    slots.push([+new Date(fy, fm - 1, fd + i), +new Date(fy, fm - 1, fd + i + 1)]);
-  // a whole calendar month (a monthly report) is compared with the whole month before it
+  for (let i = 0; i < days; i++) slots.push([+new Date(fy, fm - 1, fd + i), +new Date(fy, fm - 1, fd + i + 1)]);
   const fullMonth = fd === 1 && fy === ty && fm === tm && td === new Date(ty, tm, 0).getDate();
   if (fullMonth) {
     const prevDays = new Date(fy, fm - 1, 0).getDate();
@@ -130,10 +115,8 @@ const within = (iso, a, b) => {
   return t >= a && t <= b;
 };
 const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
-export const customerKey = (o) =>
-  o.customer_id || (o.customer_phone || '').replace(/\D/g, '') || o.customer_name;
+export const customerKey = (o) => o.customer_id || (o.customer_phone || '').replace(/\D/g, '') || o.customer_name;
 
-// The shop's products as they are now, one line per product or per size: name, price, stock.
 function stockLines(products) {
   const out = [];
   (products || []).forEach((p) => {
@@ -152,7 +135,6 @@ function stockLines(products) {
   return out;
 }
 
-// "Friday 6pm–9pm": the 3-hour block of the week (12am–3am, 3am–6am, ...) when most orders come in
 function bestTime(orders) {
   const grid = Array.from({ length: 7 }, () => Array(8).fill(0));
   orders.forEach((o) => {
@@ -161,8 +143,7 @@ function bestTime(orders) {
   });
   let best = null;
   for (let d = 0; d < 7; d++)
-    for (let b = 0; b < 8; b++)
-      if (!best || grid[d][b] > best.n) best = { day: d, hour: b * 3, n: grid[d][b] };
+    for (let b = 0; b < 8; b++) if (!best || grid[d][b] > best.n) best = { day: d, hour: b * 3, n: grid[d][b] };
   return best && best.n ? best : null;
 }
 export const hourWord = (h) => (h % 12 === 0 ? 12 : h % 12) + (h < 12 || h === 24 ? 'am' : 'pm');
@@ -172,7 +153,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   const { start, end, prevStart, prevEnd } = period;
   const s = salesStats({ orders, payments, openOrders, period });
 
-  // ---------- money: order value = paid + still owed; delivery money and cancelled orders kept apart ----------
   const placed = orders.filter((o) => within(o.created_at, start, end));
   const live = placed.filter((o) => o.status !== 'cancelled');
   const cancelledOrders = placed.filter((o) => o.status === 'cancelled');
@@ -182,16 +162,13 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   const discounts = sum(
     orders.filter((o) => within(o.paid_at, start, end) && DONE.includes(o.status)),
     (o) =>
-      sum(o.order_items || [], (i) =>
-        i.was_price && i.was_price > i.price ? (i.was_price - i.price) * i.qty : 0,
-      ),
+      sum(o.order_items || [], (i) => (i.was_price && i.was_price > i.price ? (i.was_price - i.price) * i.qty : 0)),
   );
   const saleItems = sum(
     orders.filter((o) => within(o.paid_at, start, end) && DONE.includes(o.status)),
     (o) => sum(o.order_items || [], (i) => (i.was_price && i.was_price > i.price ? i.qty : 0)),
   );
 
-  // ---------- money out ----------
   const outIn = (a, b) =>
     moneyOut.filter((m) => {
       const t = +new Date(m.spent_on + 'T00:00:00');
@@ -203,7 +180,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   const outByKind = {};
   outNow.forEach((m) => (outByKind[m.kind] = (outByKind[m.kind] || 0) + m.amount));
 
-  // ---------- this month's goal: how far, at this pace, and what's needed a day ----------
   const n = new Date(now);
   const monthStart = +new Date(n.getFullYear(), n.getMonth(), 1);
   const P = payments.map((p) => ({ ...p, ...splitPayment(p.amount, p.orders) }));
@@ -211,7 +187,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     P.filter((p) => within(p.created_at, monthStart, now)),
     (p) => p.income,
   );
-  // counted in whole days (today counts), the same way the Excel file works it out
   const dayOfMonth = n.getDate();
   const daysInMonth = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
   const daysLeft = daysInMonth - dayOfMonth + 1;
@@ -226,7 +201,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     daysLeft,
   };
 
-  // ---------- products: what sold, how it's moving, stock and when it runs out ----------
   const paidIn = (a, b) => orders.filter((o) => within(o.paid_at, a, b) && DONE.includes(o.status));
   const soldBy = (list) => {
     const m = {};
@@ -269,7 +243,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   const shelfValue = sum(stock, (x) => (x.active ? x.stock * x.price : 0));
   const deadStock = productRows.filter((p) => p.stock > 0 && !(lastMonth[p.name] || { qty: 0 }).qty);
 
-  // ---------- customers: everyone in the report, what they spent in total and in this period ----------
   const byCustomer = {};
   orders
     .filter((o) => o.status !== 'cancelled')
@@ -319,7 +292,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   );
   const top10 = sum(inPeriod.slice(0, 10), (c) => c.periodSpent);
 
-  // ---------- who owes, oldest first, grouped by age ----------
   const owed = openOrders
     .filter((o) => owes(o) > 0)
     .map((o) => {
@@ -347,7 +319,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     ),
   }));
 
-  // ---------- where orders came from, and where they went ----------
   const paidNow = paidIn(start, end);
   const group = (list, keyOf, valueOf) => {
     const m = {};
@@ -376,14 +347,12 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     (o) => (o.delivery_paid_by === 'customer' ? o.delivery_fee || 0 : 0),
   ).map((r) => ({ name: r.name, deliveries: r.orders, deliveryMoney: r.sales }));
 
-  // ---------- when people order: day of the week × hour ----------
   const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
   live.forEach((o) => {
     const t = new Date(o.created_at);
     heat[(t.getDay() + 6) % 7][t.getHours()] += 1;
   });
 
-  // ---------- every day of the period, and every month in the report: money in, money out, left ----------
   const dayKey = (t) => {
     const d = new Date(t);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -419,7 +388,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
   });
   const months = [];
   {
-    // from the first month with an order (no empty months before the shop began)
     const firstOrder = orders.reduce((a, o) => Math.min(a, Date.parse(o.created_at)), Infinity);
     const first = new Date(Math.max(raw.since, Number.isFinite(firstOrder) ? firstOrder : now));
     for (let y = first.getFullYear(), m = first.getMonth(); +new Date(y, m, 1) <= now; m++) {
@@ -445,7 +413,6 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     }
   }
 
-  // ---------- records (in everything the report holds) ----------
   const allDays = Object.entries(dayIn).sort((a, b) => b[1] - a[1]);
   const bestMonth = [...months].sort((a, b) => b.moneyIn - a.moneyIn)[0];
   const records = {
@@ -457,10 +424,8 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
     bestMonth: bestMonth && bestMonth.moneyIn ? bestMonth : null,
   };
 
-  // ---------- "Do this today": a few things that make money, each one tap away ----------
   const actions = [];
   const owedTotal = sum(owed, (x) => x.owes);
-  // orders not paid yet: nobody owes anything (payment is in full, up front); these just wait, then cancel after 48 hours
   if (owed.length)
     actions.push({
       kind: 'unpaid',
@@ -468,9 +433,7 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
       text: 'Unpaid orders cancel after 48 hours, and the items go back on sale.',
       button: 'See them',
     });
-  const running = productRows
-    .filter((p) => p.runsOut != null && p.runsOut <= 10)
-    .sort((a, b) => a.runsOut - b.runsOut);
+  const running = productRows.filter((p) => p.runsOut != null && p.runsOut <= 10).sort((a, b) => a.runsOut - b.runsOut);
   if (running.length)
     actions.push({
       kind: 'stock',
@@ -492,9 +455,7 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
       button: 'Message',
       list: quiet.slice(0, 10),
     });
-  const bt = bestTime(
-    orders.filter((o) => o.status !== 'cancelled' && within(o.created_at, now - 56 * DAY, now)),
-  );
+  const bt = bestTime(orders.filter((o) => o.status !== 'cancelled' && within(o.created_at, now - 56 * DAY, now)));
   if (bt)
     actions.push({
       kind: 'post',
@@ -522,11 +483,8 @@ export function buildReport({ shop, data: raw, products, openOrders, period, now
       spentBefore,
       left: s.income - spent,
       leftBefore: s.prevIncome - spentBefore,
-      // the shop notes its own spending (not just the ShopDesk plan, which is added for it): show money out and left
       hasOut: moneyOut.some((x) => x.kind !== 'shopdesk'),
-      outByKind: OUT_KINDS.map(([k, label]) => ({ kind: k, label, amount: outByKind[k] || 0 })).filter(
-        (x) => x.amount,
-      ),
+      outByKind: OUT_KINDS.map(([k, label]) => ({ kind: k, label, amount: outByKind[k] || 0 })).filter((x) => x.amount),
       owedNow: owedTotal,
       waiting: owed.length,
       waitingValue: owedTotal,

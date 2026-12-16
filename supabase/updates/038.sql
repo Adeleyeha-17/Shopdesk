@@ -1,22 +1,14 @@
 -- 038: online payments that go wrong cost nobody anything for long.
---   * A second Pay on an order first checks the payment already started; if it went through, no new payment opens.
---   * Money for an order cancelled for not being paid in time brings the order back when its stock is still there.
---   * A short payment, a second payment, or one for an order that can't come back is refunded to the customer at once by
---     the money function (you get an alert only if the refund fails).
---   * When the shop's share of that payment had already gone to the shop, the shop owes it back: ShopDesk keeps it from
---     the shop's next online sales (the shop is told each time) until it is cleared. You can forgive a debt in Admin.
--- Run after 037. Safe to run more than once.
 
 alter table public.online_payments drop constraint if exists online_payments_status_check;
 alter table public.online_payments add constraint online_payments_status_check check (status in ('started', 'paid', 'short'));
-alter table public.online_payments add column if not exists split boolean not null default false; -- the shop's share went straight to the shop
-alter table public.online_payments add column if not exists debt_part integer not null default 0 check (debt_part >= 0); -- kept from the shop's share for what it owes
-alter table public.online_payments add column if not exists gateway_id text; -- the gateway's own id for the payment (for refunds)
+alter table public.online_payments add column if not exists split boolean not null default false;
+alter table public.online_payments add column if not exists debt_part integer not null default 0 check (debt_part >= 0);
+alter table public.online_payments add column if not exists gateway_id text;
 alter table public.online_payments add column if not exists refund_amount integer check (refund_amount > 0);
 alter table public.online_payments add column if not exists refund_status text check (refund_status in ('due', 'done', 'failed'));
 alter table public.online_payments add column if not exists refund_note text;
 
--- What a shop owes ShopDesk: its share of a payment that was refunded to the customer
 create table if not exists public.shop_debts (
   id bigint generated always as identity primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -37,7 +29,6 @@ language sql stable security definer set search_path = public as $$
   select coalesce(sum(amount - recovered), 0)::int from public.shop_debts where shop_id = p_shop and cleared_at is null;
 $$;
 
--- An order cancelled for not being paid takes its items back off the shelf, if they are all still there.
 create or replace function public.unstock(p_order bigint) returns boolean
 language plpgsql security definer set search_path = public as $$
 begin
@@ -56,7 +47,6 @@ begin
 end $$;
 revoke all on function public.unstock(bigint), public.shop_debt_left(uuid) from public, anon, authenticated;
 
--- Payments already started for an order that haven't come in yet (checked before a new one opens)
 create or replace function public.money_open_refs(p_order bigint) returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(reference order by created_at desc), '{}') from public.online_payments
@@ -64,7 +54,6 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.money_open_refs(bigint) from public, anon, authenticated;
 
--- The money function says how the refund went
 create or replace function public.money_refund_result(p_ref text, p_ok boolean, p_note text default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare p public.online_payments; v public.orders; v_code text;
@@ -88,7 +77,6 @@ begin
 end $$;
 revoke all on function public.money_refund_result(text, boolean, text) from public, anon, authenticated;
 
--- Your list of what shops owe, and forgiving a debt
 create or replace function public.admin_shop_debts() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -110,7 +98,6 @@ end $$;
 revoke all on function public.admin_shop_debts(), public.admin_forgive_debt(bigint) from public, anon;
 grant execute on function public.admin_shop_debts(), public.admin_forgive_debt(bigint) to authenticated;
 
--- The payment for an order starts: what the shop owes ShopDesk (shop_debts) is kept from the shop's share this time.
 create or replace function public.money_start(p_order bigint, p_ref text, p_email text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders; s public.shops; st public.settings; v_due int; v_delivery int; v_fee int; v_service int; v_debt int;
@@ -125,7 +112,6 @@ begin
   if s.status <> 'active' then raise exception 'This shop isn''t taking orders.'; end if;
   v_due := v.items_total + case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else 0 end - v.amount_paid;
   if v_due <= 0 then raise exception 'Nothing is left to pay.'; end if;
-  -- ShopDesk's part: the courier price, paid by the customer on top, or taken from the items when the shop covers delivery
   v_delivery := case when v.delivery_by = 'shopdesk' and v.amount_paid = 0 then
     case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else coalesce((v.delivery_quote->>'price')::int, 0) end else 0 end;
   v_service := st.online_service_fee;
@@ -139,8 +125,6 @@ begin
       'subaccount', s.paystack_subaccount, 'subaccount_for', s.paystack_for, 'test', s.pay_test));
 end $$;
 
--- The gateway confirmed a payment (the money function checked it with the gateway first). Safe to call twice.
--- Returns refund (naira) when money has to go back to the customer: the money function does it and reports back.
 create or replace function public.money_paid(p_ref text, p_kobo bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.online_payments; v public.orders; v_due int; v_amt int; v_code text; v_by text; v_got int; v_refund int := 0;
@@ -153,10 +137,8 @@ begin
   v_code := public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id);
   v_by := initcap(p.provider);
   v_got := (coalesce(p_kobo, 0) / 100)::int;
-  -- what the shop's share was, if it went straight to the shop
   v_shop_got := case when p.split then greatest(p.amount - p.delivery_part - p.debt_part, 0) else 0 end;
 
-  -- less than was due (a short bank transfer): the order stays unpaid and it all goes back to the customer
   if v_got < p.amount + p.fee + p.service then
     if p.status = 'short' then return jsonb_build_object('order_id', p.order_id, 'short', true, 'refund', 0); end if;
     v_owed := least(v_shop_got, v_got);
@@ -171,7 +153,6 @@ begin
     return jsonb_build_object('order_id', p.order_id, 'short', true, 'refund', v_got);
   end if;
 
-  -- money for an order cancelled for not being paid in time: it comes back if its items are still there
   if v.status = 'cancelled' and v.cancel_reason = 'unpaid' and v.amount_paid = 0 and public.unstock(v.id) then
     update public.orders set status = 'awaiting', done_at = null, cancel_reason = null where id = v.id returning * into v;
     v_revived := true;
@@ -191,11 +172,9 @@ begin
   else
     v_amt := 0;
   end if;
-  -- the shop covers delivery: what it paid ShopDesk for the courier shows in its money out
   if v_amt > 0 and p.delivery_part > 0 and v.delivery_paid_by <> 'customer' then
     insert into public.money_out (shop_id, amount, kind, note) values (v.shop_id, p.delivery_part, 'transport', left('ShopDesk Delivery for ' || v_code, 80));
   end if;
-  -- what the shop owed was kept from this sale: oldest debt first
   if v_amt > 0 and p.debt_part > 0 then
     v_left := p.debt_part;
     for d in select * from public.shop_debts where shop_id = p.shop_id and cleared_at is null order by id for update loop
@@ -214,7 +193,6 @@ begin
     end if;
   end if;
 
-  -- paid twice, or for an order that can't come back: it goes back to the customer, and the shop owes back any share it got
   if v_amt < p.amount then
     v_refund := case when v_amt = 0 then v_got else p.amount - v_amt end;
     v_owed := case when v_amt = 0 then v_shop_got else least(v_shop_got, p.amount - v_amt) end;

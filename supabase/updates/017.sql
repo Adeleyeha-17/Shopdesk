@@ -1,8 +1,4 @@
 -- 017: free plan. A shop whose plan has run out (or whose free trial ended) keeps taking orders for free, up to a number of
--- orders a month you set in Admin > Plans & payments (30 to start). Past that, it pays the monthly price; it has the grace
--- days to pay, then its page closes until you record a payment or the month ends (its free orders come back on the 1st).
--- Cancelled orders don't count. Set it to 0 to go back to every shop paying after its trial.
--- Run after 016. Safe to run more than once.
 
 alter table public.settings add column if not exists free_orders integer not null default 30 check (free_orders between 0 and 10000);
 

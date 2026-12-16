@@ -1,11 +1,4 @@
 -- 014: ratings and Shops near you.
---   * shop_ratings: one rating per customer per shop (1 to 5 stars and a comment), only after a delivered order.
---     Ordering again lets them change it; it stays one rating. Everyone can read them.
---   * rate_shop / my_shop_rating: the customer rates from their delivered order, and sees what they gave
---   * shop_reviews: a shop's ratings page (first name and initial only)
---   * shops_near: every open shop with what it sells, where it is, a photo and its rating, for Shops near you
---   * get_storefront also returns the shop's rating
--- Safe to run more than once. Run it before publishing the app version with ratings and Shops near you.
 
 create table if not exists public.shop_ratings (
   id bigint generated always as identity primary key,
@@ -20,11 +13,9 @@ create table if not exists public.shop_ratings (
   unique (shop_id, customer_id)
 );
 create index if not exists shop_ratings_shop on public.shop_ratings (shop_id, updated_at desc);
--- read and written only through the functions below
 alter table public.shop_ratings enable row level security;
 revoke all on public.shop_ratings from anon, authenticated;
 
--- "Funmi Adebayo" -> "Funmi A."
 create or replace function public.short_name(p text) returns text
 language sql immutable set search_path = public as $$
   select case when coalesce(trim(p), '') = '' then 'A customer'
@@ -32,14 +23,12 @@ language sql immutable set search_path = public as $$
       coalesce(' ' || upper(left((regexp_split_to_array(trim(p), '\s+'))[2], 1)) || '.', '') end;
 $$;
 
--- A shop's average and number of ratings (ratings ShopDesk hid don't count).
 create or replace function public.shop_rating(p_shop uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('rating', round(avg(stars)::numeric, 1), 'ratings', count(*))
   from public.shop_ratings where shop_id = p_shop and not hidden_by_admin;
 $$;
 
--- The customer rates the shop from one of their delivered orders. A second order lets them change it; it stays one rating.
 create or replace function public.rate_shop(p_token uuid, p_stars int, p_comment text default '') returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare o public.orders; s public.shops; v_new boolean; v_comment text;
@@ -64,7 +53,6 @@ begin
   return public.shop_rating(o.shop_id) || jsonb_build_object('stars', p_stars, 'comment', v_comment);
 end $$;
 
--- What this customer gave the shop of this order, or null if they haven't rated it.
 create or replace function public.my_shop_rating(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('stars', r.stars, 'comment', r.comment, 'at', r.updated_at)
@@ -72,7 +60,6 @@ language sql stable security definer set search_path = public as $$
   where o.public_token = p_token and o.customer_id = auth.uid();
 $$;
 
--- A shop's ratings page: the average, how many of each star, and the newest 50 comments.
 create or replace function public.shop_reviews(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('name', s.name, 'slug', s.slug) || public.shop_rating(s.id) || jsonb_build_object(
@@ -90,7 +77,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.slug = lower(p_slug) and s.status = 'active';
 $$;
 
--- Shops near you: every shop taking orders that has something to sell. The app sorts them by the customer's area.
 create or replace function public.shops_near() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('name', s.name, 'slug', s.slug, 'sells', s.sells, 'location', s.location,

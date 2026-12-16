@@ -1,19 +1,9 @@
 -- 042: refunds go back by themselves, and couriers are watched.
---   Refunds: on an order paid online, the money goes back to the customer's card or account through the gateway that
---   took it, with nobody sending anything by hand: when the shop answers a problem (a bad, wrong or missing item) with
---   Refund, when ShopDesk decides the customer was right, and when a paid delivery order isn't sent within 5 days (the
---   shop is warned at 3). A shop can't cancel an order once it's paid. ShopDesk sends it; the part that had already reached the shop comes off the shop's next
---   online sales, and until it is cleared the shop's customers can only pay online (Direct to shop is hidden). The card
---   fee and ShopDesk's fee are not refunded. Orders paid straight to the shop's account are refunded by the shop as before.
---   Couriers: the customer hears each step (rider assigned, picked up, out for delivery), a pickup that hasn't happened a
---   day after booking is flagged to the shop and to you, and the shop can change courier in one tap. A courier that
---   cancels or returns the parcel puts the order back with the shop to book again.
--- Run after 041. Safe to run more than once.
 
-alter table public.orders add column if not exists back_at timestamptz;        -- the courier gave it back: the 5 days start again
-alter table public.orders add column if not exists late_warned_at timestamptz; -- the shop was told to send it
+alter table public.orders add column if not exists back_at timestamptz;
+alter table public.orders add column if not exists late_warned_at timestamptz;
 alter table public.shipments add column if not exists stall_warned_at timestamptz;
-alter table public.problems add column if not exists refund_auto boolean not null default false; -- ShopDesk sent the refund back itself
+alter table public.problems add column if not exists refund_auto boolean not null default false;
 
 alter table public.orders drop constraint if exists orders_cancel_reason_check;
 alter table public.orders add constraint orders_cancel_reason_check
@@ -21,14 +11,13 @@ alter table public.orders add constraint orders_cancel_reason_check
 alter table public.problems drop constraint if exists problems_owed_cleared_by_check;
 alter table public.problems add constraint problems_owed_cleared_by_check check (owed_cleared_by in ('customer', 'admin', 'auto', 'shopdesk'));
 
--- Money going back to a customer. The money function sends each one through the gateway that took the payment.
 create table if not exists public.refunds (
   id bigint generated always as identity primary key,
   order_id bigint not null references public.orders(id) on delete cascade,
   shop_id uuid not null references public.shops(id) on delete cascade,
   payment_ref text not null references public.online_payments(reference),
   amount integer not null check (amount > 0),
-  shop_part integer not null default 0 check (shop_part >= 0), -- what had reached the shop: it owes this back
+  shop_part integer not null default 0 check (shop_part >= 0),
   reason text not null default '' check (char_length(reason) <= 200),
   status text not null default 'due' check (status in ('due', 'sending', 'done', 'failed')),
   note text,
@@ -40,8 +29,6 @@ create index if not exists refunds_order on public.refunds (order_id);
 alter table public.refunds enable row level security;
 revoke all on public.refunds from anon, authenticated;
 
--- What can still go back from one online payment: what it paid towards the order (not the card fee or ShopDesk's fee),
--- less what has gone back or is going back already.
 create or replace function public.refund_room(p public.online_payments) returns int
 language sql stable security definer set search_path = public as $$
   select case when p.status <> 'paid' then 0 else greatest(p.amount - coalesce(p.refund_amount, 0)
@@ -52,8 +39,6 @@ language sql stable security definer set search_path = public as $$
   select coalesce(sum(public.refund_room(p)), 0)::int from public.online_payments p where p.order_id = p_order and p.status = 'paid';
 $$;
 
--- Puts money going back to the customer of an order paid online (p_amount null: everything that can go back). The part
--- that had reached the shop is added to what the shop owes and comes off its next online sales. Returns the amount.
 create or replace function public.refund_online(p_order bigint, p_amount int, p_reason text) returns int
 language plpgsql security definer set search_path = public as $$
 declare v public.orders; p public.online_payments; v_left int := coalesce(p_amount, 2147483647); v_take int; v_room int;
@@ -67,8 +52,6 @@ begin
     v_room := public.refund_room(p);
     continue when v_room <= 0;
     v_take := least(v_left, v_room);
-    -- the shop's share of this payment (what was kept for an earlier debt counts: it paid that debt off), less what it
-    -- already owes back from it
     v_got := case when p.split then greatest(p.amount - p.delivery_part, 0) else 0 end
       - coalesce((select sum(d.amount) from public.shop_debts d where d.reference = p.reference), 0);
     v_shop := least(v_take, greatest(v_got, 0));
@@ -92,7 +75,6 @@ begin
   return v_total;
 end $$;
 
--- The money function says how a refund went.
 create or replace function public.money_refund_sent(p_id bigint, p_ok boolean, p_note text default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare r public.refunds; v public.orders; v_code text; v_by text;
@@ -115,7 +97,6 @@ begin
   end if;
 end $$;
 
--- What a shop owes ShopDesk (shown on its Orders tab)
 create or replace function public.my_shop_debt() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('left', public.shop_debt_left(s.id),
@@ -131,7 +112,6 @@ language sql immutable set search_path = public as $$
     when 'not_sent' then 'the shop didn''t send it in time' else 'cancelled by the shop' end;
 $$;
 
--- The shop answers a problem. A refund on an order paid online goes back to the customer by itself.
 create or replace function public.answer_problem(p_order bigint, p_reply text, p_note text, p_refund int default null, p_photos text[] default '{}') returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); pr public.problems; late boolean; ph text; s public.shops; v_room int; v_auto boolean := false; v_cap int;
@@ -174,8 +154,6 @@ begin
             when p_reply = 'resend' then 'sending it again.' else 'the shop answered.' end, '/o/' || v.public_token);
 end $$;
 
--- You decide a problem. A refund on an order paid online goes back to the customer straight away, and the shop pays it
--- back from its next online sales; otherwise the shop has 48 hours to send it.
 create or replace function public.admin_decide_problem(p_problem bigint, p_decision text, p_note text, p_owed int default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare pr public.problems; v public.orders; s public.shops; c text; cap int; due timestamptz := now() + interval '48 hours'; v_room int; v_auto boolean;
@@ -220,8 +198,6 @@ begin
          else 'The customer was right.' end, '/?order=' || v.id || '#orders');
 end $$;
 
--- A status update from the courier (the money function checked it came from the courier). The customer hears each step;
--- a courier that cancels or sends the parcel back puts the order back with the shop to book again.
 create or replace function public.money_ship_update(p_sb_order text, p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare sh public.shipments; v public.orders; st text := lower(coalesce(p->>'status', '')); old_st text; s public.shops; c text; cu text; v_say text;
@@ -259,7 +235,6 @@ begin
   return jsonb_build_object('found', true, 'status', st);
 end $$;
 
--- Everything the money function needs to change the courier of a booked order that hasn't been picked up yet.
 create or replace function public.money_recourier_info(p_order bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); sh public.shipments;
@@ -271,7 +246,6 @@ begin
     'courier_id', coalesce(v.delivery_quote->>'courier_id', case when sh.provider = 'fez' then 'fez' end), 'info', public.money_quote_info_paid(v.id));
 end $$;
 
--- The old courier is cancelled: the order goes back to the shop with the new courier picked (the customer's price stays).
 create or replace function public.money_unbook(p_order bigint, p_quote jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -285,8 +259,6 @@ begin
     left(public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id) || ': courier changed to ' || coalesce(p_quote->>'name', '?'), 300));
 end $$;
 
--- Every 10 minutes (cron below): paid delivery orders that haven't gone out (warned at 3 days, cancelled and refunded at
--- 5), and couriers that haven't picked up a day after booking.
 create or replace function public.money_tidy() returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; v_back int;
@@ -332,7 +304,6 @@ begin
   return n;
 end $$;
 
--- A shop that owes ShopDesk for a refund: its customers pay online only until it's cleared (so it comes off the sale).
 create or replace function public.money_switches(p_shop text default null) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('online', st.online_pay_on, 'fee_by', st.paystack_fee_by,
@@ -342,7 +313,6 @@ language sql stable security definer set search_path = public as $$
   from public.settings st where st.id = 1;
 $$;
 
--- Admin: the latest refunds, for Payments & delivery
 create or replace function public.admin_refunds() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -360,7 +330,6 @@ begin
   insert into public.audit_log (actor, action, shop_id, detail) select auth.uid(), 'refund_retry', shop_id, 'Trying refund ' || id || ' again (' || public.naira(amount) || ')' from public.refunds where id = p_id;
 end $$;
 
--- The customer's order page: whether ShopDesk sent a refund itself, and the money going back
 create or replace function public.get_order_public(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('order_id', o.id, 'status', o.status, 'mode', o.mode, 'items_total', o.items_total, 'delivery_fee', o.delivery_fee,
@@ -374,7 +343,6 @@ language sql stable security definer set search_path = public as $$
     'items', (select jsonb_agg(jsonb_build_object('name', i.name, 'price', i.price, 'qty', i.qty) order by i.id) from public.order_items i where i.order_id = o.id),
     'shop', jsonb_build_object('name', s.name, 'slug', s.slug, 'bank', s.bank, 'account_number', s.account_number, 'account_name', s.account_name, 'location', s.location),
     'code', public.order_code(s.order_prefix, o.id),
-    -- the receipt, once the shop has the money: who it's for, how it was paid, and any refund the customer got back
     'receipt', case when o.status in ('paid', 'out', 'delivered') and o.amount_paid > 0 then jsonb_build_object('customer', o.customer_name,
         'online', exists (select 1 from public.payments pm where pm.order_id = o.id and pm.method = 'online'),
         'refund', (select jsonb_build_object('amount', coalesce(p.owed_amount, p.refund_amount), 'at', p.refund_received_at) from public.problems p
@@ -387,7 +355,6 @@ language sql stable security definer set search_path = public as $$
     'pay_by', case when o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid then o.created_at + interval '48 hours' end,
     'can_cancel', coalesce(o.customer_id = auth.uid(), false) and o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid,
     'cancel_reason', o.cancel_reason, 'cancel_note', o.cancel_note,
-    -- the problem itself, only for the customer who placed the order
     'problem', case when o.customer_id is not null and o.customer_id = auth.uid() then (select jsonb_build_object(
         'kind', p.kind, 'details', p.details, 'photos', to_jsonb(p.photos), 'status', public.problem_status(p),
         'escalated_by', coalesce(p.escalated_by, case when public.problem_status(p) = 'with_shopdesk' and p.status = 'open' then 'no_reply' end),
@@ -400,7 +367,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where o.public_token = p_token;
 $$;
 
--- The customer's pay box: a shop that owes ShopDesk is paid online only; refunds on the order
 create or replace function public.order_money(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -409,22 +375,18 @@ language sql stable security definer set search_path = public as $$
     'fee', case when st.paystack_fee_by = 'customer' then public.online_fee(st.online_service_fee +
       o.items_total + case when o.delivery_paid_by = 'customer' then coalesce(o.delivery_fee, 0) else 0 end - o.amount_paid) else 0 end,
     'service', st.online_service_fee,
-    -- the gateways the customer can pick from
     'gateways', case when s.pay_test then array['paystack', 'monnify', 'flutterwave'] else st.pay_gateways end,
-    -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk' or public.shop_debt_left(s.id) > 0,
     'wait', (st.delivery_on or s.pay_test) and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,
     'courier', o.delivery_quote->>'name',
     'shipment', (select jsonb_build_object('courier', sh.courier, 'status', sh.status, 'tracking_url', sh.tracking_url, 'tracking_code', sh.tracking_code,
         'steps', sh.steps, 'rider', sh.rider) from public.shipments sh where sh.order_id = o.id),
-    -- money going back to the customer
     'refunds', coalesce((select jsonb_agg(jsonb_build_object('amount', r.amount, 'status', r.status, 'at', coalesce(r.sent_at, r.created_at)) order by r.id)
       from public.refunds r where r.order_id = o.id), '[]'::jsonb))
   from public.orders o join public.shops s on s.id = o.shop_id cross join public.settings st where o.public_token = p_token and st.id = 1;
 $$;
 
--- A courier booking isn't "on its way" yet: the customer hears when it's picked up
 create or replace function public.orders_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; c text; cu text; su text; due int;
@@ -476,7 +438,6 @@ grant execute on function public.money_switches(text) to anon, authenticated;
 grant execute on function public.my_shop_debt(), public.admin_refunds(), public.admin_retry_refund(bigint),
   public.answer_problem(bigint, text, text, int, text[]), public.admin_decide_problem(bigint, text, text, int) to authenticated;
 
--- Every 10 minutes: late orders and couriers, then refunds are sent and alerts go out. Needs pg_cron and pg_net.
 do $money$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then

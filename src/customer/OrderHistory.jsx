@@ -1,5 +1,3 @@
-// /orders/history: Buy again (what they bought before, by shop, at today's prices, with + to put it back in the cart)
-// and Past orders (finished orders, with filters by shop, time and status).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -20,7 +18,7 @@ import { addOne, loadCart } from './cart.js';
 import { useCarts } from './Carts.jsx';
 import { rememberShop } from './myShops.js';
 
-const STEP = 10; // past orders shown at first, and how many more each "Show older orders" adds
+const STEP = 10;
 const WHEN = [
   ['any', 'Any time'],
   ['30', 'Last 30 days'],
@@ -55,7 +53,6 @@ export function OrderHistoryPage() {
   return <History userId={session.user.id} />;
 }
 
-// a filter pill: a native picker that looks like the others, dark while it's filtering
 function Pick({ label, value, all, options, onChange }) {
   return (
     <label className={'pick' + (value !== all ? ' on' : '')}>
@@ -71,7 +68,7 @@ function Pick({ label, value, all, options, onChange }) {
 }
 
 function History({ userId }) {
-  const [tab, setTab] = useState(null); // 'again' or 'past'; null until we know what they have
+  const [tab, setTab] = useState(null);
   const [orders, setOrders] = useState(null);
   const [again, setAgain] = useState(null);
   const [err, setErr] = useState(null);
@@ -80,7 +77,7 @@ function History({ userId }) {
   const [status, setStatus] = useState('all');
   const [shown, setShown] = useState(STEP);
   const [toast, say, closeToast] = useToast();
-  useCarts(); // redraw when a cart changes, so each + shows how many are in it
+  useCarts();
   const load = useCallback(async () => {
     const [o, a] = await Promise.all([supabase.rpc('my_orders'), supabase.rpc('my_past_items')]);
     if (o.error || a.error) return setErr(o.error || a.error);
@@ -93,7 +90,10 @@ function History({ userId }) {
   }, [load]);
   const inbox = useInbox(userId, { onAlert: () => load(), title: 'Order history' });
   const view = tab || (again && !again.length && orders && orders.length ? 'past' : 'again');
-  const shops = useMemo(() => [...new Set([...(orders || []).map((o) => o.shop), ...(again || []).map((g) => g.shop)])].sort(), [orders, again]);
+  const shops = useMemo(
+    () => [...new Set([...(orders || []).map((o) => o.shop), ...(again || []).map((g) => g.shop)])].sort(),
+    [orders, again],
+  );
   const past = useMemo(() => {
     const from =
       when === 'any'
@@ -123,7 +123,12 @@ function History({ userId }) {
   }
   const filtering = shop !== 'all' || when !== 'any' || status !== 'all';
   return (
-    <Page title="Order history" back="/orders" kind="me" tabs={<CustomerTabs active="orders" unread={inbox.count} shopNews={inbox.shopCount} />}>
+    <Page
+      title="Order history"
+      back="/orders"
+      kind="me"
+      tabs={<CustomerTabs active="orders" unread={inbox.count} shopNews={inbox.shopCount} />}
+    >
       <div className="seg wide" role="group" aria-label="Order history">
         <button aria-pressed={view === 'again'} onClick={() => setTab('again')}>
           Buy again
@@ -143,7 +148,13 @@ function History({ userId }) {
           {shops.length > 1 || (view === 'past' && orders.length > 0) ? (
             <div className="picks">
               {shops.length > 1 && (
-                <Pick label="Shop" value={shop} all="all" options={[['all', 'All shops'], ...shops.map((s) => [s, s])]} onChange={setShop} />
+                <Pick
+                  label="Shop"
+                  value={shop}
+                  all="all"
+                  options={[['all', 'All shops'], ...shops.map((s) => [s, s])]}
+                  onChange={setShop}
+                />
               )}
               {view === 'past' && (
                 <>
@@ -163,7 +174,9 @@ function History({ userId }) {
                     </span>
                     <div>
                       <strong>{g.shop}</strong>
-                      <span className={'dot-line' + (g.open ? '' : ' off')}>{g.open ? 'Taking orders' : 'Not taking orders now'}</span>
+                      <span className={'dot-line' + (g.open ? '' : ' off')}>
+                        {g.open ? 'Taking orders' : 'Not taking orders now'}
+                      </span>
                     </div>
                     <span className="arrow" aria-hidden="true">
                       <svg viewBox="0 0 24 24">
@@ -185,7 +198,11 @@ function History({ userId }) {
                               className={'add' + (inCart ? ' in' : '')}
                               disabled={!g.open || out || inCart >= it.stock}
                               onClick={() => add(g, it)}
-                              aria-label={inCart ? `Add one more ${name} (${inCart} in your cart)` : 'Add ' + name + ' to your cart'}
+                              aria-label={
+                                inCart
+                                  ? `Add one more ${name} (${inCart} in your cart)`
+                                  : 'Add ' + name + ' to your cart'
+                              }
                             >
                               {inCart ? inCart : '+'}
                             </button>

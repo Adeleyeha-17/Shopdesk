@@ -1,6 +1,3 @@
-// One order as you see it on Problems, Reports and Records: what was ordered (with the product photo the customer saw), the money, when each step happened (and
-// why it was cancelled), the packing photo, and the chat between the shop and the customer. A chat with no problem or report
-// opens only with a reason; each look goes in the Log. While a problem is with you, you can write in the chat as ShopDesk.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -12,18 +9,17 @@ import { ChatView } from '../shared/Chat.jsx';
 import { MessageBox } from '../shared/MessageBox.jsx';
 
 export function AdminOrder({ o, canChat = true, caseId = null }) {
-  const [chat, setChat] = useState(
-    o && o.chat ? { messages: o.chat, shop: 'Shop', customer: o.customer_name } : null,
-  );
+  const [chat, setChat] = useState(o && o.chat ? { messages: o.chat, shop: 'Shop', customer: o.customer_name } : null);
   const [err, setErr] = useState('');
   const [asking, setAsking] = useState(false);
   const [why, setWhy] = useState('');
-  // a problem with you: the chat opens by itself, and you can write in it as ShopDesk
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   useEffect(() => {
     if (caseId && o && !chat)
-      supabase.rpc('admin_order_chat', { p_order: o.id, p_reason: null }).then(({ data, error }) => !error && setChat(data));
+      supabase
+        .rpc('admin_order_chat', { p_order: o.id, p_reason: null })
+        .then(({ data, error }) => !error && setChat(data));
   }, [caseId, o && o.id]);
   async function sendCase() {
     setSending(true);
@@ -93,8 +89,7 @@ export function AdminOrder({ o, canChat = true, caseId = null }) {
           </div>
           {(o.payments || []).map((pay, k) => (
             <span className="sub" key={k}>
-              {naira(pay.amount)} · {atText(pay.at)} ·{' '}
-              {pay.method === 'tap' ? 'shop confirmed' : 'bank alert'}
+              {naira(pay.amount)} · {atText(pay.at)} · {pay.method === 'tap' ? 'shop confirmed' : 'bank alert'}
             </span>
           ))}
         </div>
@@ -128,7 +123,8 @@ export function AdminOrder({ o, canChat = true, caseId = null }) {
           )}
           <MessageBox value={text} onChange={setText} onSend={sendCase} busy={sending} />
         </div>
-      ) : o.messages > 0 &&
+      ) : (
+        o.messages > 0 &&
         canChat &&
         (chat ? (
           <div className="stack-sm">
@@ -160,7 +156,8 @@ export function AdminOrder({ o, canChat = true, caseId = null }) {
               Read the chat ({o.messages})
             </button>
           </div>
-        ))}
+        ))
+      )}
       {err && <p className="err">{err}</p>}
     </div>
   );

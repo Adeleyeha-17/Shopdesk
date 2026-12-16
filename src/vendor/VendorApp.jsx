@@ -1,7 +1,3 @@
-// The app at "/". Someone new sees the first screen (Open my shop, or I'm a customer); a signed-in customer goes to
-// their shops; a new shop owner goes to "Set up your shop"; a shop owner sees the four tabs: Sales, Orders, Stock and Shop.
-// Everything updates by itself: a new order, money in or a message arrives the moment it happens (live alerts),
-// and the app opens straight on an order or its chat when a phone alert is tapped (/?order=12 or /?chat=12).
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { DAY } from '../lib/dates.js';
@@ -38,7 +34,6 @@ export function VendorApp() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
-  // A bad connection must never look like "you have no shop": on an error the app keeps what it had and says why.
   const loadShop = useCallback(async () => {
     const { data, error } = await supabase.from('shops').select('*').maybeSingle();
     if (error) {
@@ -77,7 +72,6 @@ export function VendorApp() {
     );
   if (!shop)
     return <NewAccount userId={session.user.id} email={session.user.email} onDone={loadShop} isOwner={isOwner} />;
-  // a new shop sends a photo of the owner's ID before it goes for approval (the admin's own test shop needn't)
   if (shop.status === 'pending' && !isOwner && ['none', 'rejected'].includes(shop.verify_status || 'none'))
     return <VerifyStep shop={shop} reloadShop={loadShop} />;
   return (
@@ -91,8 +85,6 @@ export function VendorApp() {
   );
 }
 
-// Signed in without a shop: a customer goes to their shops; someone new sets up the account they chose on the
-// first screen (Open my shop, or I'm a customer), or picks one now if they came in with "Sign in".
 function NewAccount({ userId, email, onDone, isOwner }) {
   const [acct, setAcct] = useState(null);
   const [start, pick] = useState(getStart);
@@ -145,7 +137,6 @@ const TABS = [
   ['shop', 'Shop'],
 ];
 
-// Opened from a phone alert? /?order=12#orders shows that order; /?chat=12#orders opens its chat.
 function focusFromUrl() {
   const q = new URLSearchParams(window.location.search);
   const id = Number(q.get('chat') || q.get('order'));
@@ -154,7 +145,6 @@ function focusFromUrl() {
   return { id, chat: q.has('chat') };
 }
 
-// Opened from the month-end alert? /?report=2026-11#sales opens that month's Full report.
 function reportFromUrl() {
   const m = new URLSearchParams(window.location.search).get('report');
   if (!/^\d{4}-\d{2}$/.test(m || '')) return null;
@@ -164,7 +154,7 @@ function reportFromUrl() {
 
 function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
   const [focus, setFocus] = useState(focusFromUrl);
-  const [month, setMonth] = useState(reportFromUrl); // a month's report to open on the Sales tab
+  const [month, setMonth] = useState(reportFromUrl);
   const [tab, setTab] = useState(() =>
     month
       ? 'sales'
@@ -195,7 +185,6 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
         .limit(500),
       supabase.from('problems').select('*').order('created_at', { ascending: false }).limit(200),
     ]);
-    // if anything didn't load, keep what's on screen (never show an empty list by mistake) and say so
     const bad = [p, o, pay, pr].find((r) => r.error);
     if (bad) {
       setLoadErr(bad.error);
@@ -210,8 +199,7 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
       loaded: true,
     });
   }, []);
-  const unread = useUnread(userId, 'shop'); // alerts about this shop; unread.others: news on what it bought from other shops
-  // the chat with ShopDesk: open from an alert (/?shopdesk=1), and how many of ShopDesk's messages are unread
+  const unread = useUnread(userId, 'shop');
   const [desk, setDesk] = useState(shopDeskFromUrl);
   const [deskUnread, setDeskUnread] = useState(0);
   const loadDesk = useCallback(
@@ -224,10 +212,12 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
     const t = setInterval(loadDesk, 60000);
     return () => clearInterval(t);
   }, [loadDesk]);
-  // Opening ShopDesk, or coming back to it, marks the shop as active (so it leaves Admin's "hasn't opened ShopDesk"
-  // list). A query only goes out once it's awaited or then-ed.
   useEffect(() => {
-    const touch = () => supabase.rpc('touch_shop').then(() => {}, () => {});
+    const touch = () =>
+      supabase.rpc('touch_shop').then(
+        () => {},
+        () => {},
+      );
     touch();
     const back = () => document.visibilityState === 'visible' && touch();
     document.addEventListener('visibilitychange', back);
@@ -239,13 +229,10 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
     const t = setInterval(load, 60000);
     return () => clearInterval(t);
   }, [load]);
-  // Live: the moment a customer orders, pays, writes or reports a problem. A new message pops up with Open,
-  // unless that chat is already open on screen.
   const openChat = useCallback((id) => {
     setTab('orders');
     setFocus({ id, chat: true, at: Date.now() });
   }, []);
-  // tapping a tab opens it at once; tapping the tab already open scrolls back to the top
   const pick = (k) => {
     if (k === tab) window.scrollTo({ top: 0, behavior: 'smooth' });
     else setTab(k);
@@ -255,11 +242,12 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
     unread.reload();
     loadDesk();
     if (!n) return;
-    // news on something this shop owner bought from another shop: Open goes to that order (or that shop's page)
     if (buyerAlert(n)) say({ title: n.title, text: n.body, action: { label: 'Open', run: () => navigate(n.url) } });
     else if (n.kind === 'new_order') say(n.title + ' · ' + n.body);
-    else if (n.kind === 'shopdesk' && !desk) say({ title: 'ShopDesk', text: n.body, action: { label: 'Open', run: openDesk } });
-    else if (n.kind === 'feature') say({ title: n.title, text: n.body, action: { label: 'Open', run: () => setTab('shop') } });
+    else if (n.kind === 'shopdesk' && !desk)
+      say({ title: 'ShopDesk', text: n.body, action: { label: 'Open', run: openDesk } });
+    else if (n.kind === 'feature')
+      say({ title: n.title, text: n.body, action: { label: 'Open', run: () => setTab('shop') } });
     else if (n.kind === 'monthly_report') {
       const m = (String(n.url).match(/report=(\d{4}-\d{2})/) || [])[1];
       say({
@@ -281,7 +269,6 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
   }, [shop.status, reloadShop]);
   const run = useCallback(
     async (fn, args, done) => {
-      // fn is a database function's name, or a function that calls the money server function
       let out, error;
       if (typeof fn === 'function') {
         try {
@@ -301,13 +288,27 @@ function VendorTabs({ shop, reloadShop, email, userId, isOwner }) {
     },
     [load, say],
   );
-  // the red number on Orders: unpaid orders, problems waiting for the shop's answer, and chats with new messages
   const unpaid =
     data.orders.filter((o) => o.status === 'awaiting').length +
     data.problems.filter((p) => !p.reply && ['open', 'with_shopdesk'].includes(problemState(p))).length +
     Object.keys(unread.chats).length;
   useCount(unpaid, shop.name);
-  const ctx = { shop, data, load, run, say, reloadShop, setTab, unread, focus, setFocus, month, setMonth, openDesk, deskUnread };
+  const ctx = {
+    shop,
+    data,
+    load,
+    run,
+    say,
+    reloadShop,
+    setTab,
+    unread,
+    focus,
+    setFocus,
+    month,
+    setMonth,
+    openDesk,
+    deskUnread,
+  };
   useBusy(!data.loaded && !loadErr);
   return (
     <div className="app">

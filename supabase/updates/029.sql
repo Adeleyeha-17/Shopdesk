@@ -1,9 +1,5 @@
 -- Update 029: several saved delivery addresses per customer (picked at checkout, managed in Account), Buy again
--- (what a customer bought before, with today's prices), and when each order was delivered in My orders (for Help).
--- Safe to run more than once.
 
--- A customer's delivery addresses (home, office...), newest first at checkout. An address typed at checkout is saved
--- when the order is placed; the customer can add or remove them in Account. Up to 10 are kept (the oldest go).
 create table if not exists public.customer_addresses (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -14,7 +10,6 @@ create table if not exists public.customer_addresses (
 );
 create unique index if not exists customer_addresses_one on public.customer_addresses (user_id, lower(address));
 
--- addresses: keep the 10 used most recently; the address saved before addresses became a list is the first one
 create or replace function public.customer_addresses_keep() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -37,11 +32,6 @@ grant insert (user_id, address, area) on public.customer_addresses to authentica
 grant update (address, area, used_at) on public.customer_addresses to authenticated;
 revoke all on function public.customer_addresses_keep() from public, anon, authenticated;
 
--- Places an order in one step: checks every item belongs to the shop, holds the stock, and returns a private token
--- the customer uses to see their order. Stock is locked row by row, so two customers can't take the last piece.
--- Customers must be signed in: every order belongs to an account, so it shows in their order history.
--- Each item is { product_id, qty } plus option_id for a product with choices; it costs the sale price when there is one.
--- A delivery can come with a map pin (p_customer lat and lng, from "Use my current location"); then the address may be left out.
 create or replace function public.place_order(p_slug text, p_customer jsonb, p_items jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -52,10 +42,8 @@ begin
   if public.is_blocked(auth.uid()) then raise exception 'Your account can''t place orders. Contact ShopDesk.'; end if;
   select * into v_shop from public.shops where slug = lower(p_slug);
   if not found or not public.shop_open(v_shop) or public.shop_owes(v_shop.id) then raise exception 'This shop isn''t taking orders right now.'; end if;
-  -- shop owners can buy from other shops, but never from their own
   if v_shop.owner_id = auth.uid() then raise exception 'This is your own shop. You can''t order from it.'; end if;
   perform public.tidy(v_shop.id);
-  -- no holding a shop's stock with orders you don't pay for
   if (select count(*) from public.orders where shop_id = v_shop.id and customer_id = auth.uid() and status = 'awaiting' and amount_paid = 0) >= 3 then
     raise exception 'You have 3 unpaid orders here. Pay or cancel one first.';
   end if;
@@ -72,10 +60,8 @@ begin
     if v_lat is null then raise exception 'Add a delivery address.'; end if;
     v_addr := 'Map pin ' || round(v_lat::numeric, 5) || ', ' || round(v_lng::numeric, 5);
   end if;
-  -- the area picked at checkout (deliveries only), and where the customer came from (for the shop's report)
   v_area := case when v_mode = 'delivery' then left(trim(coalesce(p_customer->>'area', '')), 40) else '' end;
   v_source := case when p_customer->>'source' in ('whatsapp', 'instagram', 'tiktok', 'facebook', 'snapchat', 'x') then p_customer->>'source' else 'direct' end;
-  -- no more than 10 orders a minute per shop from the order page, to stop floods
   if (select count(*) from public.orders where shop_id = v_shop.id and created_at > now() - interval '1 minute') >= 10 then
     raise exception 'Too many orders at once. Try again in a minute.';
   end if;
@@ -83,14 +69,12 @@ begin
   values (v_shop.id, auth.uid(), left(trim(p_customer->>'name'), 60), left(trim(coalesce(p_customer->>'phone', '')), 20), v_mode,
           v_addr, 0, v_shop.delivery_paid_by, v_lat, v_lng, v_area, v_source)
   returning * into v_order;
-  -- signed-in customers: remember their details for next time (an address they typed, not a map pin)
   if auth.uid() is not null then
     insert into public.customers (user_id, name, phone, address, area)
     values (auth.uid(), v_order.customer_name, v_order.customer_phone, case when v_addr like 'Map pin %' then '' else v_addr end, v_area)
     on conflict (user_id) do update set name = excluded.name, phone = excluded.phone,
       address = case when excluded.address <> '' then excluded.address else public.customers.address end,
       area = case when excluded.area <> '' then excluded.area else public.customers.area end, updated_at = now();
-    -- and the delivery address goes on their list of addresses (used now, so it comes first next time)
     if v_mode = 'delivery' and v_addr not like 'Map pin %' then
       insert into public.customer_addresses (user_id, address, area) values (auth.uid(), v_addr, v_area)
       on conflict (user_id, lower(address)) do update set used_at = now(),
@@ -128,7 +112,6 @@ begin
     'delivery_pending', v_mode = 'delivery' and v_shop.delivery_paid_by = 'customer');
 end $$;
 
--- A signed-in customer's order history, newest first.
 create or replace function public.my_orders() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('token', o.public_token, 'order_id', o.id, 'code', public.order_code(s.order_prefix, o.id), 'shop', s.name, 'slug', s.slug,
@@ -139,9 +122,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where auth.uid() is not null and o.customer_id = auth.uid();
 $$;
 
--- Buy again: what the customer bought before (not on cancelled orders), by shop, as each shop sells it now: today's price,
--- what's left, and whether the shop is taking orders. Items the shop no longer sells (or a size it dropped) are left out.
--- Shops with the newest purchase first, up to 20 shops and 12 items each.
 create or replace function public.my_past_items() returns jsonb
 language sql stable security definer set search_path = public as $$
   with bought as (

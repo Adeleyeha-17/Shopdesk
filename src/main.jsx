@@ -1,5 +1,3 @@
-// Starts the app: loads the styles, puts the App on the page, and starts the part that shows phone alerts (public/sw.js).
-// A page that breaks shows a calm "Something went wrong" (ErrorBoundary); no connection shows a thin bar (OfflineBar).
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
@@ -15,7 +13,6 @@ createRoot(document.getElementById('root')).render(
   </ErrorBoundary>,
 );
 
-// Anything that fails in the background is noted for us in the console, never shown as raw text.
 window.addEventListener('unhandledrejection', (e) => console.warn('ShopDesk background error:', e.reason));
 
 if ('serviceWorker' in navigator) {

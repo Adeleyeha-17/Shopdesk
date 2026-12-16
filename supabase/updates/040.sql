@@ -1,18 +1,11 @@
 -- 040: a test shop can try ShopDesk Delivery while it is off for everyone else, like paying online (031).
---   Mark the shop with Make test shop in Admin. Its customers see ShopDesk Delivery at checkout, and the shop gets courier
---   prices and books them, with the live courier keys. Nobody else sees it, and no shop is told it has arrived.
--- Run after 039. Safe to run more than once.
 
--- Is ShopDesk Delivery on for this shop: on for everyone, or a test shop (marked in Admin), which can try it while it is
--- off for everyone else, like paying online.
 create or replace function public.delivery_on_for(p_shop uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select st.delivery_on or coalesce((select pay_test from public.shops where id = p_shop), false) from public.settings st where st.id = 1;
 $$;
 revoke all on function public.delivery_on_for(uuid) from public, anon, authenticated;
 
--- What the apps need to know: is Pay online on, is ShopDesk Delivery on. p_shop: the shop being looked at (its link
--- name); without it, the shop of the person asking. A test shop has ShopDesk Delivery even while it is off.
 drop function if exists public.money_switches();
 create or replace function public.money_switches(p_shop text default null) returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -29,7 +22,6 @@ begin
   if v.mode <> 'delivery' then raise exception 'This order is a pick-up.'; end if;
   if v.status not in ('awaiting', 'part') then raise exception 'The fee is locked once paid.'; end if;
   if p_fee is null or p_fee < 0 or p_fee > 1000000 then raise exception 'Enter a delivery fee in naira.'; end if;
-  -- with ShopDesk Delivery on, new deliveries go with a courier the shop picks (orders confirmed before keep their fee)
   if public.delivery_on_for(v.shop_id) and (v.delivery_fee is null or v.delivery_by = 'shopdesk') then
     raise exception 'Pick a courier: deliveries go with ShopDesk Delivery.'; end if;
   update public.orders set delivery_fee = p_fee, delivery_by = 'shop', delivery_quote = null, confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
@@ -113,9 +105,7 @@ language sql stable security definer set search_path = public as $$
     'fee', case when st.paystack_fee_by = 'customer' then public.online_fee(st.online_service_fee +
       o.items_total + case when o.delivery_paid_by = 'customer' then coalesce(o.delivery_fee, 0) else 0 end - o.amount_paid) else 0 end,
     'service', st.online_service_fee,
-    -- the gateways the customer can pick from
     'gateways', case when s.pay_test then array['paystack', 'monnify', 'flutterwave'] else st.pay_gateways end,
-    -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk',
     'wait', (st.delivery_on or s.pay_test) and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,

@@ -1,15 +1,11 @@
 -- 043: Fez is gone; ShopDesk Delivery books Shipbubble's couriers only.
---   A booking still with Fez can't be followed any more, so it is treated as cancelled by the courier: the order goes back
---   to the shop to book again (or use its own rider) within 5 days, or the customer is refunded. Its Fez tracking number
---   is kept in the Log.
--- Run after 042. Safe to run more than once.
 
 insert into public.audit_log (actor, action, shop_id, detail)
 select null, 'courier_removed', sh.shop_id, left(public.order_code(s.order_prefix, sh.order_id) || ': Fez booking ' || sh.sb_order
   || ' closed when Fez was removed. The order is back with the shop to book again.', 300)
 from public.shipments sh join public.shops s on s.id = sh.shop_id where sh.provider = 'fez';
 select public.money_ship_update(sb_order, '{"status":"cancelled"}'::jsonb) from public.shipments where provider = 'fez';
-delete from public.shipments where provider = 'fez'; -- any left on an order that wasn't out
+delete from public.shipments where provider = 'fez';
 
 alter table public.shipments drop constraint if exists shipments_provider_check;
 alter table public.shipments add constraint shipments_provider_check check (provider in ('shipbubble'));

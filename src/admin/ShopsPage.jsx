@@ -1,9 +1,7 @@
-// Shops: every shop, with search, filters, sorting and export to a spreadsheet.
 import React, { useMemo, useState } from 'react';
 import { naira } from '../lib/money.js';
 import { STATUS, recent, short, downloadCsv } from './adminHelpers.js';
 
-// ---------- Shops: search, filter, export ----------
 export function ShopsPage({ d, go }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -14,8 +12,7 @@ export function ShopsPage({ d, go }) {
       const hay = [s.name, s.slug, s.sells, s.location, s.owner_email, s.whatsapp].join(' ').toLowerCase();
       if (!words.every((w) => hay.includes(w))) return false;
       if (status === 'open') return s.open;
-      if (status === 'flagged')
-        return s.reports_open > 0 || s.cancelled_30d >= 5 || recent(s.details_changed_at, 14);
+      if (status === 'flagged') return s.reports_open > 0 || s.cancelled_30d >= 5 || recent(s.details_changed_at, 14);
       return status === 'all' || s.status === status;
     });
     const by = {

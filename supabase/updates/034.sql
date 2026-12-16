@@ -1,9 +1,5 @@
 -- 034: shop news. A shop announces a new product, a sale, Black Friday or a restock to its customers: everyone who
--- follows it and everyone who has ordered from it, unless they unfollowed. They get a phone alert, the news shows on the
--- shop's page and in "From shops you follow" on the Shops tab. One announcement a day per shop.
--- Run after 033. Safe to run more than once.
 
--- following: false is a customer who unfollowed (an old customer stays off the list too)
 create table if not exists public.shop_follows (
   shop_id uuid not null references public.shops(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -30,7 +26,6 @@ create index if not exists shop_news_shop on public.shop_news (shop_id, id desc)
 alter table public.shop_news enable row level security;
 revoke all on public.shop_news from anon, authenticated;
 
--- Who hears a shop's news: its followers and its past customers, minus anyone who unfollowed, never the owner.
 create or replace function public.shop_audience(p_shop uuid) returns setof uuid
 language sql stable security definer set search_path = public as $$
   (select f.user_id from public.shop_follows f where f.shop_id = p_shop and f.following
@@ -40,7 +35,6 @@ language sql stable security definer set search_path = public as $$
   except select s.owner_id from public.shops s where s.id = p_shop;
 $$;
 
--- The one line customers read: "Black Friday: 15% off with code BF15." / "New: Coconut oil and 2 more."
 create or replace function public.news_line(a public.shop_news) returns text
 language plpgsql stable security definer set search_path = public as $$
 declare c public.coupons; v_first text; n int := coalesce(cardinality(a.product_ids), 0); t text;
@@ -77,7 +71,6 @@ language sql stable security definer set search_path = public as $$
       from public.products p where p.id = any(a.product_ids) and p.active and not p.hidden_by_admin), '[]'::jsonb));
 $$;
 
--- The shop page: following it or not, how many follow, and its latest live news.
 create or replace function public.shop_follow(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -101,7 +94,6 @@ begin
   return public.shop_follow(p_slug);
 end $$;
 
--- The Shops tab: live news from the shops this customer hears from, newest first.
 create or replace function public.my_feed() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(x order by id desc), '[]'::jsonb) from (
@@ -112,7 +104,6 @@ language sql stable security definer set search_path = public as $$
     order by a.id desc limit 20) q;
 $$;
 
--- The Shop tab: who will hear, whether today's announcement is used, and the last ten.
 create or replace function public.my_news() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -157,20 +148,17 @@ begin
   return public.news_json(a) || jsonb_build_object('sent', v_sent);
 end $$;
 
--- Shops near you also says which shops are on sale now and which are new this week.
 create or replace function public.shops_near() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('name', s.name, 'slug', s.slug, 'sells', s.sells, 'location', s.location,
       'photo_path', (select p.photo_path from public.products p where p.shop_id = s.id and p.active and not p.hidden_by_admin
         order by p.created_at desc limit 1),
-      -- On sale now: the newest discount code that's on ("15% OFF"), or SALE for sale news or a sale banner
       'deal', coalesce((select case when c.kind = 'percent' then c.value || '% OFF' else '₦' || to_char(c.value, 'FM999,999,999') || ' OFF' end
           from public.coupons c where c.shop_id = s.id and c.active and (c.ends_on is null or c.ends_on >= (now() at time zone 'Africa/Lagos')::date)
             and (c.max_uses is null or (select count(*) from public.orders o where o.coupon_id = c.id) < c.max_uses)
           order by c.created_at desc limit 1),
         case when exists (select 1 from public.shop_news n where n.shop_id = s.id and n.kind in ('sale', 'black_friday') and public.news_live(n))
           or (s.banner <> '' and (s.banner_until is null or s.banner_until >= (now() at time zone 'Africa/Lagos')::date)) then 'SALE' end),
-      -- New this week: opened, or added products, in the last 7 days
       'fresh', s.reviewed_at > now() - interval '7 days' or exists (select 1 from public.products p where p.shop_id = s.id and p.active
         and not p.hidden_by_admin and p.created_at > now() - interval '7 days'))
       || public.shop_rating(s.id) order by s.created_at), '[]'::jsonb)

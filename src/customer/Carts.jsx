@@ -1,5 +1,3 @@
-// /carts, the Cart tab when more than one shop has something in it: every shop's cart, so nothing added in one shop
-// gets forgotten while browsing another. Each shows what's in it as the shop sells it now, with Go to cart and Remove.
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -12,7 +10,6 @@ import { Page } from '../shared/Page.jsx';
 import { CustomerTabs } from './CustomerTabs.jsx';
 import { useInbox, InboxToast } from './inbox.jsx';
 
-// a cart's lines with today's prices: [{ name, qty, price, photo }]
 function linesOf(items, products) {
   return Object.entries(fitCart(items, products).items).map(([k, qty]) => {
     const [pid, oid] = k.split(':');
@@ -36,7 +33,6 @@ export function useCarts() {
   return carts;
 }
 
-// what each shop sells now: shown at once from the last look, and asked again each time the list opens
 const fronts = {};
 export function Carts({ carts }) {
   const [, redraw] = useState(0);
@@ -47,8 +43,8 @@ export function Carts({ carts }) {
       if (asked.current.has(slug)) return;
       asked.current.add(slug);
       supabase.rpc('get_storefront', { p_slug: slug }).then(({ data, error }) => {
-        if (error) asked.current.delete(slug); // try again next time the carts change
-        else fronts[slug] = data || null; // null: the shop isn't taking orders now
+        if (error) asked.current.delete(slug);
+        else fronts[slug] = data || null;
         redraw((n) => n + 1);
       });
     });
@@ -86,9 +82,11 @@ export function Carts({ carts }) {
               {count} item{count === 1 ? '' : 's'} · {lines.map((l) => l.name).join(', ')}
             </span>
             <div className="cart-thumbs" aria-hidden="true">
-              {lines.slice(0, 4).map((l, i) => (
-                l.photo ? <img key={i} src={photoUrl(l.photo)} alt="" loading="lazy" /> : <span key={i} />
-              ))}
+              {lines
+                .slice(0, 4)
+                .map((l, i) =>
+                  l.photo ? <img key={i} src={photoUrl(l.photo)} alt="" loading="lazy" /> : <span key={i} />,
+                )}
               {lines.length > 4 && <span>+{lines.length - 4}</span>}
             </div>
           </>
@@ -128,7 +126,6 @@ export function Carts({ carts }) {
 
 export function CartsPage() {
   const carts = useCarts();
-  // signed in: the tabs show new messages, and a shop's message pops up here too
   const [uid, setUid] = useState(null);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUid(data.session ? data.session.user.id : null));
@@ -139,7 +136,11 @@ export function CartsPage() {
     if (cartCount) unread.markRead(null, 'cart_reminder');
   }, [cartCount]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Page title="Your carts" kind="me" tabs={<CustomerTabs active="cart" unread={inbox.count} shopNews={inbox.shopCount} />}>
+    <Page
+      title="Your carts"
+      kind="me"
+      tabs={<CustomerTabs active="cart" unread={inbox.count} shopNews={inbox.shopCount} />}
+    >
       <Carts carts={carts} />
       <InboxToast inbox={inbox} />
     </Page>

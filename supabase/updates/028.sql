@@ -1,7 +1,4 @@
 -- Update 028: the shop app now tells ShopDesk each time a shop opens it (the call was never sent before, so a shop's
--- "last active" stayed at the day it signed up, and Admin's attention list kept every shop older than a week).
--- This fills in when each shop owner really last used ShopDesk, from their sign-ins and their app's session refreshes,
--- so shops that came back leave the list. Nothing else changes. Safe to run more than once.
 do $back$
 begin
   if to_regclass('auth.sessions') is not null

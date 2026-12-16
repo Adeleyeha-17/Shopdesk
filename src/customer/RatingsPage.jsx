@@ -1,5 +1,3 @@
-// /<shop>/ratings: what customers say about a shop. Anyone can read it. Each customer has one rating per shop,
-// given after a delivered order; names show as first name and initial.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { DAY, dayOf, startOfDay } from '../lib/dates.js';

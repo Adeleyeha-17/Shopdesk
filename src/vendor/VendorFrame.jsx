@@ -1,4 +1,3 @@
-// The frame around the vendor's sign-in and set-up screens: the ShopDesk header and the content.
 import React from 'react';
 
 export function VendorFrame({ children, right }) {

@@ -1,8 +1,3 @@
-// /account: the buyer's account as a short menu, each row opening its own page:
-//   /account/details      name and phone (shops see them on orders), the sign-in email, Sign out, Delete my saved details
-//   /account/addresses    delivery addresses: add, edit, remove
-//   /account/preferences  alerts and appearance
-// plus Order history (/orders/history) and Legal (/legal).
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText, navigate } from '../lib/helpers.js';
@@ -20,10 +15,11 @@ import { isLive } from './MyOrdersPage.jsx';
 
 const TITLES = { menu: 'Account', details: 'Profile details', addresses: 'Addresses', preferences: 'Preferences' };
 
-// the small line icons on the menu rows
 const ICONS = {
   user: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c1.4-3.3 4.2-5 7.5-5s6.1 1.7 7.5 5" />,
-  pin: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" />,
+  pin: (
+    <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z" />
+  ),
   clock: <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2" />,
   sliders: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" />,
   doc: <path d="M7 3.5h7l4 4v13H7zM14 3.5v4h4M10 12h5M10 16h5" />,
@@ -93,17 +89,14 @@ export function AccountPage({ section = 'menu' }) {
   return <SignedInAccount email={session.user.email} userId={session.user.id} section={section} />;
 }
 
-// What the menu showed last time, so coming back to it shows straight away while it refreshes.
-// Kept in memory only (gone when the tab closes) and only for the same account.
 let last = null;
 
 function SignedInAccount({ email, userId, section }) {
   const seen = last && last.userId === userId ? last : null;
-  // saved details are shown as text; Edit opens a copy in the form, so a refresh never overwrites typing
   const [me, setMe] = useState(seen ? seen.me : { name: '', phone: '' });
   const [had, setHad] = useState(seen ? seen.had : false);
   const [counts, setCounts] = useState(seen ? seen.counts : { addresses: 0, past: 0 });
-  const [draft, setDraft] = useState(null); // null: not editing
+  const [draft, setDraft] = useState(null);
   const [confirmForget, setConfirmForget] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => {
@@ -155,7 +148,6 @@ function SignedInAccount({ email, userId, section }) {
     setConfirmForget(false);
     setMsg('');
   }
-  // the round letter: the first letter of their email, like the Account tab
   const initial = ((email || '').trim()[0] || '?').toUpperCase();
   const tabs = <CustomerTabs active="account" unread={inbox.count} shopNews={inbox.shopCount} />;
   const back = section === 'menu' ? undefined : '/account';

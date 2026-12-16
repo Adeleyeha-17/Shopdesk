@@ -1,7 +1,3 @@
-// The box for writing a chat message (order chats and the ShopDesk chat): one rounded card with a camera button, the
-// message (it grows with what you type, up to about six lines) and a round send arrow. The camera button opens a sheet:
-// Camera (take a photo), Video (record one, when the chat takes videos) and Photos (pick from the phone).
-// Enter sends on a computer; on a phone Enter makes a new line and the arrow sends.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -34,7 +30,6 @@ const Icon = ({ name }) => (
   </svg>
 );
 
-// The sheet: big tiles, each one a file picker (the phone opens its camera or its photos).
 function MediaSheet({ video, maxSeconds, onPick, close }) {
   useEffect(() => {
     const esc = (e) => e.key === 'Escape' && close();

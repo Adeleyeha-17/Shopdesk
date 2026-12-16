@@ -1,8 +1,5 @@
 -- 020: ShopDesk is free for shops. No monthly plan (shops never close for not paying) and no invite rewards. ShopDesk earns
--- from Pay online (its small fee) and ShopDesk Delivery instead. Past plan payments and invites stay in the database as
--- records. Run after 019. Safe to run more than once.
 
--- A shop takes orders once you've approved it. ShopDesk is free for shops: there's no plan to run out.
 create or replace function public.shop_open(s public.shops) returns boolean
 language sql stable security definer set search_path = public as $$
   select s.status = 'active';

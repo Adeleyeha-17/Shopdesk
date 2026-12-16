@@ -1,6 +1,3 @@
-// The first screen for someone new on shopdesk.com.ng (no shop link): Open my shop, or I'm a customer.
-// The choice is kept on the phone while they sign in, so the right set-up comes next (VendorApp reads it).
-// People who are signed in never see it, and a shop's link goes straight to that shop.
 import React, { useState } from 'react';
 import { SignIn } from './SignIn.jsx';
 import { VendorFrame } from '../vendor/VendorFrame.jsx';
@@ -18,9 +15,7 @@ export function setStart(v) {
   try {
     if (v) localStorage.setItem(KEY, v);
     else localStorage.removeItem(KEY);
-  } catch (e) {
-    /* private browsing: the choice lasts until the page closes */
-  }
+  } catch (e) {}
 }
 
 const Icon = ({ d }) => (
@@ -42,7 +37,6 @@ const STAR = <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8
 export const S_PATH =
   'M42.5 21.5C40.3 18 36.6 16.5 32.2 16.5C25.8 16.5 21.5 19.6 21.5 24.6C21.5 30 26.6 31.4 32 32.3C37.9 33.3 42.8 34.7 42.8 40.2C42.8 45.3 38.4 47.5 32.2 47.5C27.4 47.5 23.6 45.8 21.2 42.3';
 
-// The two choices.
 export function Choices({ onPick }) {
   return (
     <div className="w-choices">
@@ -70,9 +64,8 @@ export function Choices({ onPick }) {
   );
 }
 
-// signedIn: they signed in with "Sign in" and are new, so they only need to say which they are (onPick).
 export function Welcome({ signedIn = false, email = '', onPick }) {
-  const [step, setStep] = useState('choose'); // choose, shop, customer, signin
+  const [step, setStep] = useState('choose');
   const pick = (k) => {
     setStart(k);
     if (onPick) onPick(k);

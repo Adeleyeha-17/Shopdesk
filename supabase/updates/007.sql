@@ -1,15 +1,5 @@
 -- ShopDesk update 007: chat inside each order, alerts (live updates and phone alerts), refunds you order
--- (the shop's page pauses if it doesn't pay), reports that name their order, shorter messages, and fair-use rules:
--- photo evidence and report limits, a receipt for every refund, unpaid orders that cancel themselves after 48 hours,
--- reasons for every cancellation, reporting rude messages from either side, and blocking abusive customers.
--- Records: a private copy of any shop that gets deleted, finding any order by its code, and automatic actions in your Log.
--- Nothing is lost: vendors hide products instead of deleting them, each order keeps the product photo the customer saw,
--- and product photos stay (even when a shop is deleted).
--- Email backup: if you haven't opened ShopDesk for 10 minutes, one email lists what you missed (at most every 30 minutes).
--- Safe to run more than once. Run in Supabase: SQL Editor -> New query -> paste -> Run.
 
--- Chat inside an order, between the shop and the customer who placed it. Nobody can edit or delete a message, so the chat is
--- the record if a problem comes to you. You read a chat only when the order has a problem with you, or a report.
 create table if not exists public.messages (
   id bigint generated always as identity primary key,
   order_id bigint not null references public.orders(id) on delete cascade,
@@ -23,8 +13,6 @@ create table if not exists public.messages (
 );
 create index if not exists messages_order on public.messages (order_id, id);
 
--- Alerts: one row for each thing someone should hear about (a new order, money in, on its way, a message...).
--- The app shows them straight away; the push sender sends them to phones that turned alerts on.
 create table if not exists public.notifications (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -42,7 +30,6 @@ create index if not exists notifications_user on public.notifications (user_id, 
 create index if not exists notifications_email_wait on public.notifications (created_at) where emailed_at is null and read_at is null;
 create index if not exists notifications_unpushed on public.notifications (id) where pushed_at is null;
 
--- Phones that turned alerts on (web push), and the key ShopDesk signs alerts with. Only the push sender reads these.
 create table if not exists public.push_subs (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -53,15 +40,12 @@ create table if not exists public.push_subs (
   last_seen_at timestamptz not null default now()
 );
 create index if not exists push_subs_user on public.push_subs (user_id);
--- Customers you block for abuse: they can't order, write, or report. (A shop that misbehaves is suspended instead.)
 create table if not exists public.blocked_users (
   user_id uuid primary key references auth.users(id) on delete cascade,
   reason text not null check (char_length(reason) between 5 and 300),
   created_by uuid,
   created_at timestamptz not null default now()
 );
--- Your private copy of a shop that was deleted (by you, or with its account): the shop, its products, every order with
--- its items, payments, chat and problem, its reports and plan payments. Only you can open it, and each look is logged.
 create table if not exists public.archives (
   id bigint generated always as identity primary key,
   shop_id uuid not null,
@@ -74,8 +58,6 @@ create table if not exists public.archives (
   purged boolean not null default false,
   created_at timestamptz not null default now()
 );
--- Email backup: when you last had ShopDesk open, whether you want the emails, and the secret in each email's
--- "Stop these emails" link. Only the database's own functions read it.
 create table if not exists public.email_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
   emails_on boolean not null default true,
@@ -93,31 +75,22 @@ create table if not exists public.push_keys (
   created_at timestamptz not null default now()
 );
 
-
--- Reports can name the order they're about, and who sent them (when signed in).
 alter table public.reports add column if not exists order_id bigint references public.orders(id) on delete set null;
 alter table public.reports add column if not exists reporter_id uuid references auth.users(id) on delete set null;
--- Refunds you order: when you decide a customer was right, the shop has 48 hours to refund or its page stops taking orders.
 alter table public.problems add column if not exists owed_amount integer check (owed_amount > 0);
 alter table public.problems add column if not exists owed_by timestamptz;
 alter table public.problems add column if not exists owed_sent_at timestamptz;
 alter table public.problems add column if not exists owed_paid_at timestamptz;
 alter table public.problems add column if not exists owed_cleared_by text check (owed_cleared_by in ('customer', 'admin', 'auto'));
--- The shop's proof that it sent the refund (a photo of the transfer), and when the customer said it didn't arrive.
 alter table public.problems add column if not exists owed_receipt text check (char_length(owed_receipt) <= 200);
 alter table public.problems add column if not exists owed_disputed_at timestamptz;
--- Reports can be about one chat message, and about the customer (a shop reporting a rude customer) as well as the shop.
 alter table public.reports add column if not exists message_id bigint references public.messages(id) on delete set null;
 alter table public.reports add column if not exists about text not null default 'shop' check (about in ('shop', 'customer'));
--- Why an order was cancelled (the customer sees it): not paid in 48 hours, by the customer, or the shop's reason.
 alter table public.orders add column if not exists cancel_reason text check (cancel_reason in ('unpaid', 'customer', 'out_of_stock', 'cant_deliver', 'customer_asked', 'other'));
 alter table public.orders add column if not exists cancel_note text not null default '' check (char_length(cancel_note) <= 200);
--- A shop message with an account number that isn't the shop's: a payment-scam warning sign, shown to you.
 alter table public.messages add column if not exists flag text check (flag in ('other_account'));
--- What the customer saw: each order line keeps the product photo from the moment of the order (older orders get today's).
 alter table public.order_items add column if not exists photo_path text check (char_length(photo_path) <= 200);
 update public.order_items i set photo_path = p.photo_path from public.products p where i.product_id = p.id and i.photo_path is null;
-
 
 alter table public.shops drop constraint if exists shops_slug_reserved;
 alter table public.shops add constraint shops_slug_reserved check (slug not in ('admin', 'privacy', 'orders', 'order', 'login', 'signin', 'shopdesk', 'help', 'support', 'api', 'app', 'email-off'));
@@ -130,17 +103,14 @@ alter table public.blocked_users enable row level security;
 alter table public.archives enable row level security;
 alter table public.email_settings enable row level security;
 
--- A chat is read by the shop and by the customer who placed the order. Messages are only added through send_message.
 drop policy if exists messages_parties_read on public.messages;
 create policy messages_parties_read on public.messages for select to authenticated using (shop_id = public.my_shop_id() or customer_id = auth.uid());
--- Everyone reads only their own alerts.
 drop policy if exists notifications_own_read on public.notifications;
 create policy notifications_own_read on public.notifications for select to authenticated using (user_id = auth.uid());
 
 revoke all on public.messages, public.notifications, public.push_subs, public.push_keys, public.blocked_users, public.archives, public.email_settings from anon, authenticated;
 grant select on public.messages, public.notifications to authenticated;
 
--- Money and times the way people read them: ₦12,500 and Sat 8 Nov, 3pm (Lagos time).
 create or replace function public.naira(p int) returns text
 language sql immutable set search_path = public as $$
   select '₦' || to_char(coalesce(p, 0), 'FM999,999,999,990');
@@ -157,29 +127,23 @@ language sql immutable set search_path = public as $$
     when 'missing_item' then 'Something missing' else 'Something else' end;
 $$;
 
--- A shop that owes a refund past its deadline takes no new orders until it sends it with a receipt and the customer
--- doesn't say otherwise (or you clear it). A customer can't keep a shop paused by staying silent: see tidy().
 create or replace function public.shop_owes(p_shop uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.problems where shop_id = p_shop and owed_amount is not null and owed_paid_at is null and owed_by < now()
     and (owed_sent_at is null or owed_disputed_at is not null));
 $$;
 
--- Chat stays open while the order is moving, for 7 days after it's done, and while a problem or a refund is open.
 create or replace function public.can_chat(o public.orders) returns boolean
 language sql stable security definer set search_path = public as $$
   select o.customer_id is not null and (o.status in ('awaiting', 'part', 'paid', 'out') or coalesce(o.done_at, o.created_at) > now() - interval '7 days'
     or exists (select 1 from public.problems p where p.order_id = o.id and (p.closed_at is null or (p.owed_amount is not null and p.owed_paid_at is null))));
 $$;
 
--- Fair use. Blocked customers can't order, write or report.
 create or replace function public.is_blocked(p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.blocked_users where user_id = p_user);
 $$;
 
--- Why a customer can't report a problem right now (null if they can): too many open, too many this month,
--- or too many decided against them lately.
 create or replace function public.report_block(p_user uuid) returns text
 language sql stable security definer set search_path = public as $$
   select case
@@ -194,18 +158,15 @@ language sql stable security definer set search_path = public as $$
   end;
 $$;
 
--- The reason the customer sees for a cancelled order.
 create or replace function public.cancel_text(p text) returns text
 language sql immutable set search_path = public as $$
   select case p when 'unpaid' then 'not paid in 48 hours' when 'customer' then 'you cancelled it' when 'out_of_stock' then 'out of stock'
     when 'cant_deliver' then 'can''t deliver there' when 'customer_asked' then 'you asked to cancel' else 'cancelled by the shop' end;
 $$;
 
--- Alerts. Nobody gets an alert about their own action.
 create or replace function public.notify(p_user uuid, p_order bigint, p_kind text, p_title text, p_body text, p_url text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  -- you don't hear about your own actions; the automatic clean-up (tidy) tells everyone
   if p_user is null or (p_user = auth.uid() and coalesce(current_setting('shopdesk.system', true), '') <> 'on') then return; end if;
   insert into public.notifications (user_id, order_id, kind, title, body, url)
   values (p_user, p_order, p_kind, left(coalesce(p_title, ''), 120), left(coalesce(p_body, ''), 300), left(coalesce(p_url, '/'), 200));
@@ -234,8 +195,6 @@ begin
   return new;
 end $$;
 
--- The customer hears when the shop confirms, gets the money, sends it or marks it delivered;
--- the shop hears when the customer says they've paid or got it. (New orders, messages and problems alert from their own functions.)
 create or replace function public.orders_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; c text; cu text; su text; due int;
@@ -281,7 +240,6 @@ end $$;
 drop trigger if exists orders_notify on public.orders;
 create trigger orders_notify after update on public.orders for each row execute function public.orders_notify();
 
--- You hear about new shops waiting for approval.
 create or replace function public.shops_notify_admins() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -302,9 +260,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.slug = lower(p_slug) and public.shop_open(s) and not public.shop_owes(s.id);
 $$;
 
--- Places an order in one step: checks every item belongs to the shop, holds the stock, and returns a private token
--- the customer uses to see their order. Stock is locked row by row, so two customers can't take the last piece.
--- Customers must be signed in: every order belongs to an account, so it shows in their order history.
 create or replace function public.place_order(p_slug text, p_customer jsonb, p_items jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -316,7 +271,6 @@ begin
   select * into v_shop from public.shops where slug = lower(p_slug);
   if not found or not public.shop_open(v_shop) or public.shop_owes(v_shop.id) then raise exception 'This shop isn''t taking orders right now.'; end if;
   perform public.tidy(v_shop.id);
-  -- no holding a shop's stock with orders you don't pay for
   if (select count(*) from public.orders where shop_id = v_shop.id and customer_id = auth.uid() and status = 'awaiting' and amount_paid = 0) >= 3 then
     raise exception 'You have 3 unpaid orders here. Pay or cancel one first.';
   end if;
@@ -325,7 +279,6 @@ begin
   if v_mode not in ('delivery', 'pickup') then raise exception 'Choose delivery or pick-up.'; end if;
   if char_length(trim(coalesce(p_customer->>'name', ''))) = 0 then raise exception 'Add your name.'; end if;
   if v_mode = 'delivery' and char_length(trim(coalesce(p_customer->>'address', ''))) < 3 then raise exception 'Add a delivery address.'; end if;
-  -- no more than 10 orders a minute per shop from the order page, to stop floods
   if (select count(*) from public.orders where shop_id = v_shop.id and created_at > now() - interval '1 minute') >= 10 then
     raise exception 'Too many orders at once. Try again in a minute.';
   end if;
@@ -333,7 +286,6 @@ begin
   values (v_shop.id, auth.uid(), left(trim(p_customer->>'name'), 60), left(trim(coalesce(p_customer->>'phone', '')), 20), v_mode,
           case when v_mode = 'delivery' then left(trim(p_customer->>'address'), 160) else '' end, 0, v_shop.delivery_paid_by)
   returning * into v_order;
-  -- signed-in customers: remember their details for next time
   if auth.uid() is not null then
     insert into public.customers (user_id, name, phone, address) values (auth.uid(), v_order.customer_name, v_order.customer_phone, v_order.address)
     on conflict (user_id) do update set name = excluded.name, phone = excluded.phone,
@@ -356,7 +308,6 @@ begin
     'delivery_pending', v_mode = 'delivery' and v_shop.delivery_paid_by = 'customer');
 end $$;
 
--- What a customer sees about their own order (needs the private token from place_order).
 create or replace function public.get_order_public(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('order_id', o.id, 'status', o.status, 'mode', o.mode, 'items_total', o.items_total, 'delivery_fee', o.delivery_fee,
@@ -378,7 +329,6 @@ language sql stable security definer set search_path = public as $$
     'pay_by', case when o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid then o.created_at + interval '48 hours' end,
     'can_cancel', coalesce(o.customer_id = auth.uid(), false) and o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid,
     'cancel_reason', o.cancel_reason, 'cancel_note', o.cancel_note,
-    -- the problem itself, only for the customer who placed the order
     'problem', case when o.customer_id is not null and o.customer_id = auth.uid() then (select jsonb_build_object(
         'kind', p.kind, 'details', p.details, 'photos', to_jsonb(p.photos), 'status', public.problem_status(p),
         'escalated_by', coalesce(p.escalated_by, case when public.problem_status(p) = 'with_shopdesk' and p.status = 'open' then 'no_reply' end),
@@ -391,10 +341,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where o.public_token = p_token;
 $$;
 
--- The customer taps "I've sent the money" on their order page. The shop still checks its bank app before marking it paid;
--- if it doesn't confirm within a day, the order shows up in your Needs attention list.
--- Only the account that placed an order can say they've paid or got it, so a shop can't confirm for its customer.
--- (Orders from before accounts have no owner: anyone with the link, except a shop account.)
 create or replace function public.customer_order(p_token uuid) returns public.orders
 language plpgsql stable security definer set search_path = public as $$
 declare v public.orders;
@@ -408,7 +354,6 @@ begin
   return v;
 end $$;
 
--- Orders placed before signing in are saved to the account using their private links (kept on the customer's phone).
 create or replace function public.claim_orders(p_tokens uuid[]) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
@@ -445,7 +390,6 @@ begin
   perform public.notify_admins('report', 'Report · ' || v_shop.name, left(trim(p_reason), 200), '/admin#reports');
 end $$;
 
--- The customer reports a problem: what went wrong, a sentence or two, and up to 3 photos they've uploaded to the order's folder.
 create or replace function public.report_problem(p_token uuid, p_kind text, p_details text, p_photos text[] default '{}') returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.customer_order(p_token); ph text; s public.shops; why text;
@@ -458,7 +402,6 @@ begin
   if p_kind is null or p_kind not in ('not_arrived', 'wrong_item', 'damaged', 'missing_item', 'other') then raise exception 'Choose what went wrong.'; end if;
   if char_length(trim(coalesce(p_details, ''))) < 10 then raise exception 'Say what happened.'; end if;
   if cardinality(coalesce(p_photos, '{}')) > 3 then raise exception 'Add up to 3 photos.'; end if;
-  -- evidence: a photo of what arrived, for a wrong, damaged or missing item
   if p_kind in ('wrong_item', 'damaged', 'missing_item') and cardinality(coalesce(p_photos, '{}')) = 0 then raise exception 'Add a photo of what you got.'; end if;
   foreach ph in array coalesce(p_photos, '{}') loop
     if ph !~ ('^' || v.id || '/c-[0-9a-f-]{36}\.jpg$') then raise exception 'A photo didn''t attach. Add it again.'; end if;
@@ -470,7 +413,6 @@ begin
     public.kind_text(p_kind) || '. Answer by ' || public.lagos_time(now() + interval '48 hours') || '.', '/?order=' || v.id || '#orders');
 end $$;
 
--- The customer answers the shop: it's sorted, the refund arrived, or ask ShopDesk to decide (once the shop has answered or 48 hours have passed).
 create or replace function public.problem_customer(p_token uuid, p_action text) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.customer_order(p_token); pr public.problems; st text; s public.shops; c text; su text;
@@ -482,7 +424,6 @@ begin
   c := public.order_code(s.order_prefix, v.id);
   su := '/?order=' || v.id || '#orders';
   st := public.problem_status(pr);
-  -- a refund you ordered: the customer confirms it arrived (the shop's page takes orders again), or says it didn't (you look)
   if p_action = 'refund_received' and pr.owed_amount is not null and pr.owed_paid_at is null then
     update public.problems set owed_paid_at = now(), owed_cleared_by = 'customer', refund_received_at = coalesce(refund_received_at, now()) where id = pr.id;
     perform public.notify(s.owner_id, v.id, 'refund_ok', 'Refund confirmed · ' || c, v.customer_name || ' got the ' || public.naira(pr.owed_amount) || ' refund.', su);
@@ -516,7 +457,6 @@ begin
   end if;
 end $$;
 
--- The customer cancels an unpaid order (before saying they've paid). The items go back on sale.
 create or replace function public.customer_cancel(p_token uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.customer_order(p_token);
@@ -528,7 +468,6 @@ begin
   update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'customer' where id = v.id;
 end $$;
 
--- Chat inside an order. The shop and the customer who placed it can write; photos go in the order's private folder.
 create or replace function public.send_message(p_order bigint, p_body text, p_photo text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders; s public.shops; who text; m public.messages; b text := left(trim(coalesce(p_body, '')), 1000); c text; f text;
@@ -545,7 +484,6 @@ begin
   if p_photo is not null and p_photo !~ ('^' || v.id || '/m-[0-9a-f-]{36}\.jpg$') then raise exception 'That photo can''t be sent. Try again.'; end if;
   if (select count(*) from public.messages where order_id = v.id and sender = who and created_at > now() - interval '1 minute') >= 20 then
     raise exception 'Slow down a little.'; end if;
-  -- a shop sending an account number that isn't its own: a scam warning sign for you (the customer sees a warning too)
   if who = 'shop' and exists (select 1 from regexp_matches(regexp_replace(b, '[\s.-]', '', 'g'), '\d+', 'g') x
                               where char_length(x[1]) = 10 and x[1] <> regexp_replace(s.account_number, '\D', '', 'g')) then
     f := 'other_account';
@@ -564,7 +502,6 @@ begin
   return to_jsonb(m);
 end $$;
 
--- Report one message from the other side (rude, threatening, a scam...). You see it with the whole chat.
 create or replace function public.report_message(p_message bigint, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 declare m public.messages; v public.orders; s public.shops; who text;
@@ -586,14 +523,12 @@ begin
   perform public.notify_admins('report', 'Message reported · ' || s.name, left(trim(p_reason), 200), '/admin#reports');
 end $$;
 
--- Marks your alerts as seen: all of them, one order's, or one kind (for example the messages in a chat you opened).
 create or replace function public.mark_read(p_order bigint default null, p_kind text default null) returns void
 language sql security definer set search_path = public as $$
   update public.notifications set read_at = now() where user_id = auth.uid() and read_at is null
     and (p_order is null or order_id = p_order) and (p_kind is null or kind = p_kind);
 $$;
 
--- A phone turns alerts on or off. One account can have up to 10 phones and browsers.
 create or replace function public.save_push_sub(p_endpoint text, p_p256dh text, p_auth text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -612,8 +547,6 @@ language sql security definer set search_path = public as $$
   delete from public.push_subs where endpoint = p_endpoint and user_id = auth.uid();
 $$;
 
--- For the push sender only (it connects to the database directly; the app can't call these).
--- push_claim takes the alerts not sent yet, with the phones of the people they're for. Alerts older than an hour are skipped.
 create or replace function public.push_claim(p_limit int default 100) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare out jsonb;
@@ -647,14 +580,12 @@ begin
   return public.push_key();
 end $$;
 
--- The app says "I'm open" when it opens, when it comes back into view, and every few minutes while on screen.
 create or replace function public.seen_app() returns void
 language sql security definer set search_path = public as $$
   insert into public.email_settings (user_id, seen_at) values (auth.uid(), now())
   on conflict (user_id) do update set seen_at = now() where email_settings.seen_at is null or email_settings.seen_at < now() - interval '30 seconds';
 $$;
 
--- The switch in the app (My orders for customers, the Shop tab for shops).
 create or replace function public.my_email_settings() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('on', coalesce((select emails_on from public.email_settings where user_id = auth.uid()), true),
@@ -669,7 +600,6 @@ begin
   on conflict (user_id) do update set emails_on = coalesce(p_on, true), updated_at = now();
 end $$;
 
--- The "Stop these emails" page: works from the link in an email without signing in. p_on null only reads.
 create or replace function public.email_by_token(p_token uuid, p_on boolean default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare e public.email_settings; m text;
@@ -678,12 +608,9 @@ begin
   else update public.email_settings set emails_on = p_on, updated_at = now() where token = p_token returning * into e; end if;
   if not found then raise exception 'This link has expired.'; end if;
   select email into m from auth.users where id = e.user_id;
-  -- show the address only partly (b***@gmail.com): the link may have been forwarded
   return jsonb_build_object('on', e.emails_on, 'email', regexp_replace(coalesce(m, ''), '^(.).*(@.*)$', '\1***\2'));
 end $$;
 
--- For the push sender only. Takes the people who have alerts waiting (older than 10 minutes, not read, and newer than
--- the last time they opened ShopDesk), marks those alerts as emailed and returns them with each person's address.
 create or replace function public.email_claim(p_limit int default 20) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare u record; e public.email_settings; a jsonb; out jsonb := '[]'::jsonb; today date := (now() at time zone 'Africa/Lagos')::date;
@@ -698,7 +625,6 @@ begin
   loop
     insert into public.email_settings (user_id) values (u.user_id) on conflict (user_id) do nothing;
     select * into e from public.email_settings where user_id = u.user_id for update skip locked;
-    -- another run is sending to this person right now, or just did
     if not found or (e.sent_at is not null and e.sent_at > now() - interval '30 minutes') then continue; end if;
     with c as (
       update public.notifications n set emailed_at = now()
@@ -717,7 +643,6 @@ begin
   return out;
 end $$;
 
--- An email that didn't go out: its alerts wait for the next one (in 30 minutes).
 create or replace function public.email_unclaim(p_user uuid, p_ids bigint[]) returns void
 language sql security definer set search_path = public as $$
   update public.notifications set emailed_at = null where user_id = p_user and id = any(coalesce(p_ids, '{}'));
@@ -734,7 +659,6 @@ begin
   update public.orders set delivery_fee = p_fee, confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
 end $$;
 
--- The shop confirms it has the order and the price is right (orders with a customer-paid delivery fee are confirmed by setting the fee).
 create or replace function public.confirm_order(p_order bigint) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -752,7 +676,6 @@ begin
   if v.status not in ('paid', 'out') then raise exception 'Only paid orders can go out.'; end if;
   if v.status = 'paid' and exists (select 1 from public.order_items where order_id = v.id and not packed) then raise exception 'Tick every item as packed first.'; end if;
   if char_length(trim(coalesce(p_rider_name, ''))) < 2 then raise exception 'Enter the rider''s name.'; end if;
-  -- the customer taps "Call rider", so it must be a Nigerian mobile number that rings (0803 123 4567, +234 803 123 4567)
   if regexp_replace(coalesce(p_rider_phone, ''), '\D', '', 'g') !~ '^(234|0)?[789][01][0-9]{8}$' then raise exception 'Check the rider''s number, like 0803 123 4567.'; end if;
   if p_deliver_by is null or p_deliver_by < now() - interval '5 minutes' or p_deliver_by > now() + interval '14 days' then raise exception 'Pick a delivery time within 14 days.'; end if;
   if v.status = 'out' and v.deliver_by is distinct from p_deliver_by then
@@ -763,7 +686,6 @@ begin
     deliver_by = p_deliver_by, confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
 end $$;
 
--- A paid pick-up order is packed and waiting; the customer sees from when they can collect it.
 create or replace function public.mark_ready(p_order bigint, p_ready_by timestamptz) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -813,16 +735,12 @@ declare v public.orders := public.owned_order(p_order);
 begin
   if v.status <> 'awaiting' or v.amount_paid > 0 then raise exception 'Only unpaid orders can be cancelled.'; end if;
   if coalesce(p_reason, '') not in ('out_of_stock', 'cant_deliver', 'customer_asked', 'other') then raise exception 'Choose why you''re cancelling.'; end if;
-  -- the customer says the money is sent: check your bank app first; you can cancel a day after they said it
   if v.customer_says_paid and v.customer_says_paid_at > now() - interval '1 day' then
     raise exception 'The customer says they''ve paid. Check your bank app first.'; end if;
   update public.products p set stock = p.stock + i.qty from public.order_items i where i.order_id = v.id and i.product_id = p.id;
   update public.orders set status = 'cancelled', done_at = now(), cancel_reason = p_reason, cancel_note = left(trim(coalesce(p_note, '')), 200) where id = v.id;
 end $$;
 
--- The shop answers a problem within 48 hours: refund (and how much was sent back), send it again, or explain (with photos if it helps).
--- "Send it again" puts the order back to packing: tick the items again, then hand it to a rider.
--- A late answer is still recorded, but the problem stays with you.
 create or replace function public.answer_problem(p_order bigint, p_reply text, p_note text, p_refund int default null, p_photos text[] default '{}') returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); pr public.problems; late boolean; ph text; s public.shops;
@@ -863,7 +781,6 @@ begin
   select * into pr from public.problems where order_id = v.id and owed_amount is not null and owed_paid_at is null for update;
   if not found then raise exception 'No refund is owed on this order.'; end if;
   if p_receipt is null or p_receipt !~ ('^' || v.id || '/r-[0-9a-f-]{36}\.jpg$') then raise exception 'Add a photo of the transfer receipt.'; end if;
-  -- if the customer said it didn't arrive, only they (or you) can close it; a new receipt goes to you
   update public.problems set owed_sent_at = now(), owed_receipt = p_receipt where id = pr.id;
   select * into s from public.shops where id = v.shop_id;
   if pr.owed_disputed_at is not null then
@@ -891,8 +808,6 @@ begin
     where r.resolved_at is null or r.id in (select id from public.reports where resolved_at is not null order by resolved_at desc limit 50)), '[]'::jsonb);
 end $$;
 
--- You read an order's chat without giving a reason when it has a problem with you (or one you decided), a report, or a
--- flagged message.
 create or replace function public.admin_chat_free(v public.orders) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.problems p where p.order_id = v.id and public.problem_status(p) in ('with_shopdesk', 'decided'))
@@ -900,7 +815,6 @@ language sql stable security definer set search_path = public as $$
     or exists (select 1 from public.reports r where r.order_id is null and r.shop_id = v.shop_id and r.reporter_id = v.customer_id and r.resolved_at is null);
 $$;
 
--- One order as you see it on Problems and Reports: what was ordered, the money, and when each step happened. No address or phone.
 create or replace function public.admin_order_json(p_order bigint) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', o.id, 'code', public.order_code(s.order_prefix, o.id), 'status', o.status, 'mode', o.mode, 'customer_name', o.customer_name,
@@ -935,11 +849,6 @@ begin
       from public.messages m where m.order_id = v.id));
 end $$;
 
--- Delete a shop for good. Its products, orders, order items, payments, reports and plan payments leave the app
--- (the database removes them together), but a private copy goes to Records first (see shops_archive), and all its
--- photos are kept (products, packing, problems, refund receipts, chat). You must type the shop's link name and a reason;
--- the audit log keeps a note of what was deleted.
--- To stop a vendor without losing their history, use "Close for good" (status banned) instead.
 create or replace function public.admin_delete_shop(p_shop uuid, p_confirm_slug text, p_note text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.shops; v_email text; v_orders int; v_products int; v_photos jsonb;
@@ -961,7 +870,6 @@ begin
   return jsonb_build_object('photos', v_photos, 'orders', v_orders, 'products', v_products);
 end $$;
 
--- Needs attention: warning signs across all shops, most serious first. No customer details.
 create or replace function public.admin_attention() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare st public.settings;
@@ -1034,8 +942,6 @@ begin
   ) t), '[]'::jsonb);
 end $$;
 
--- Problems: open ones first (waiting for you, then waiting for the shop, then for the customer), and closed ones from the last 30 days.
--- The customer's email and phone show only once a problem is with you, so you can contact them to sort it out.
 create or replace function public.admin_problems() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -1093,7 +999,6 @@ begin
          else 'The customer was right.' end, '/?order=' || v.id || '#orders');
 end $$;
 
--- Block a customer who abuses ShopDesk (insults, fake problems, unpaid orders). They can't order, write or report.
 create or replace function public.admin_block_user(p_user uuid, p_block boolean, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -1110,7 +1015,6 @@ begin
     left((select email from auth.users where id = p_user) || ': ' || trim(p_reason), 300));
 end $$;
 
--- You clear a refund yourself (for example the customer got it but didn't confirm). The shop's page takes orders again.
 create or replace function public.admin_clear_owed(p_problem bigint, p_note text) returns void
 language plpgsql security definer set search_path = public as $$
 declare pr public.problems; s public.shops; v public.orders; c text;
@@ -1120,7 +1024,6 @@ begin
   update public.problems set owed_paid_at = now(), owed_cleared_by = 'admin' where id = p_problem and owed_amount is not null and owed_paid_at is null returning * into pr;
   if not found then raise exception 'No refund is owed on this problem.'; end if;
   insert into public.audit_log (actor, action, shop_id, detail) values (auth.uid(), 'refund_cleared', pr.shop_id, left('Problem ' || pr.id || ': ' || trim(p_note), 300));
-  -- both sides hear the decision
   select * into s from public.shops where id = pr.shop_id;
   select * into v from public.orders where id = pr.order_id;
   c := public.order_code(s.order_prefix, v.id);
@@ -1128,7 +1031,6 @@ begin
   perform public.notify(v.customer_id, v.id, 'refund_ok', s.name, c || ': ShopDesk checked the refund and closed it.', '/o/' || v.public_token);
 end $$;
 
--- Keep customer details only as long as needed: blank them on orders closed more than p_days ago.
 create or replace function public.purge_customer_details(p_days int default 180) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
@@ -1137,7 +1039,6 @@ begin
   update public.orders set customer_name = 'Customer', customer_phone = '', address = '', rider_phone = '', customer_details_purged = true
   where not customer_details_purged and status in ('delivered', 'cancelled') and done_at < now() - make_interval(days => greatest(p_days, 30));
   get diagnostics n = row_count;
-  -- the same for deleted shops' copies: names, phones and addresses go; the orders, money and chats stay
   update public.archives a set purged = true, data = jsonb_set(a.data, '{orders}', (select coalesce(jsonb_agg(o || jsonb_build_object('customer_name', 'Customer',
       'customer_phone', '', 'address', '', 'rider_phone', '') order by (o->>'id')::bigint), '[]'::jsonb) from jsonb_array_elements(a.data->'orders') o))
   where not a.purged and a.created_at < now() - make_interval(days => greatest(p_days, 30));
@@ -1153,9 +1054,6 @@ begin
   if v_shop is not null then perform public.tidy(v_shop); end if;
 end $$;
 
--- Tidy-up, every 10 minutes (and whenever a shop opens its app or a customer orders):
---   unpaid orders cancel after 48 hours (unless the customer says they've paid), and their items go back on sale;
---   a refund sent with a receipt counts as received if the customer hasn't answered in 48 hours.
 create or replace function public.tidy(p_shop uuid default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare ids bigint[]; m int;
@@ -1168,7 +1066,6 @@ begin
     returning o.id)
   select coalesce(array_agg(id), '{}') into ids from gone;
   update public.products p set stock = p.stock + i.qty from public.order_items i where i.order_id = any(ids) and i.product_id = p.id;
-  -- your Log keeps a line for everything ShopDesk does by itself
   insert into public.audit_log (actor, action, shop_id, detail)
   select null, 'auto_cancel', o.shop_id, left('Not paid in 48 hours: ' || string_agg(public.order_code(s.order_prefix, o.id), ', ' order by o.id), 300)
   from public.orders o join public.shops s on s.id = o.shop_id where o.id = any(ids) group by o.shop_id;
@@ -1186,8 +1083,6 @@ begin
   return cardinality(ids) + m;
 end $$;
 
--- Everything a shop had, as one copy: the shop, its owner's email, products, every order (with items, payments, the full
--- chat and the problem), reports and plan payments.
 create or replace function public.shop_snapshot(p_shop uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('shop', to_jsonb(s), 'owner_email', (select email from auth.users where id = s.owner_id), 'saved_at', now(),
@@ -1203,7 +1098,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.id = p_shop;
 $$;
 
--- However a shop is deleted (by you, or because its account was removed in Supabase), the copy is made first.
 create or replace function public.shops_archive() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -1216,8 +1110,6 @@ end $$;
 drop trigger if exists shops_archive on public.shops;
 create trigger shops_archive before delete on public.shops for each row execute function public.shops_archive();
 
--- Find any order by its code (FG-24, or just 24): the order, its shop, problem and reports. A deleted shop's order comes
--- from its copy (download the copy to read that chat). Each lookup goes in the audit log.
 create or replace function public.admin_find_order(p_code text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare d text := substring(coalesce(p_code, '') from '([0-9]{1,18})\s*$'); v public.orders; s public.shops; a public.archives;
@@ -1248,7 +1140,6 @@ begin
   raise exception 'No order % found.', trim(p_code);
 end $$;
 
--- Deleted shops, newest first (without the copies themselves).
 create or replace function public.admin_archives() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -1259,7 +1150,6 @@ begin
     from public.archives a left join auth.users u on u.id = a.deleted_by), '[]'::jsonb);
 end $$;
 
--- One deleted shop's full copy, for you to download. Needs a reason; it goes in the audit log.
 create or replace function public.admin_archive(p_id bigint, p_reason text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a public.archives;
@@ -1272,16 +1162,12 @@ begin
   return a.data;
 end $$;
 
--- Who may see or add a photo in an order's folder (order-photos/<order number>/...): the shop, the customer who placed it, and you.
--- Shops add packing photos (pack-...), answer photos (v-...) and refund receipts (r-...); customers add problem photos (c-...);
--- both add chat photos (m-...).
 create or replace function public.order_photo_access(p_name text, p_upload boolean default false) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare f text := split_part(coalesce(p_name, ''), '/', 1); v public.orders; f2 text := split_part(coalesce(p_name, ''), '/', 2);
 begin
   if f !~ '^[0-9]{1,18}$' then return false; end if;
   select * into v from public.orders where id = f::bigint;
-  -- a deleted shop's order: its photos are kept for you (Records)
   if not found then return coalesce(not p_upload and public.is_admin(), false); end if;
   if p_upload then
     return coalesce((v.shop_id = public.my_shop_id() and f2 ~ '^(pack|v|m|r)-') or (v.customer_id = auth.uid() and f2 ~ '^(c|m)-'), false);
@@ -1294,7 +1180,6 @@ language sql stable security definer set search_path = public as $$
   select not exists (select 1 from public.products where photo_path = p_name) and not exists (select 1 from public.order_items where photo_path = p_name);
 $$;
 
--- Function rights: customers may only use the order-page functions.
 revoke all on all functions in schema public from public, anon;
 grant execute on function public.get_storefront(text), public.get_order_public(uuid), public.report_shop(text, text, text, uuid), public.customer_says_paid(uuid), public.customer_received(uuid) to anon, authenticated;
 grant execute on function public.place_order(text, jsonb, jsonb) to authenticated;
@@ -1312,7 +1197,6 @@ grant execute on function public.is_admin(), public.my_shop_id(), public.set_del
   public.customer_cancel(uuid), public.report_message(bigint, text), public.admin_block_user(uuid, boolean, text),
   public.admin_find_order(text), public.admin_archives(), public.admin_archive(bigint, text),
   public.seen_app(), public.my_email_settings(), public.set_email_alerts(boolean) to authenticated;
--- the "Stop these emails" page works without signing in (the secret link is the key)
 grant execute on function public.email_by_token(uuid, boolean) to anon, authenticated;
 revoke execute on function public.owned_order(bigint) from authenticated;
 revoke execute on function public.shops_watch_changes() from authenticated;
@@ -1326,8 +1210,6 @@ revoke execute on function public.naira(int), public.lagos_time(timestamptz), pu
   public.is_blocked(uuid), public.report_block(uuid), public.cancel_text(text), public.tidy(uuid),
   public.admin_chat_free(public.orders), public.shop_snapshot(uuid), public.shops_archive(), public.email_claim(int), public.email_unclaim(uuid, bigint[]) from authenticated;
 
-
--- Vendors hide a product instead of deleting it, so orders and your records keep it.
 revoke delete on public.products from authenticated;
 
 revoke execute on function public.product_photo_unused(text) from public, anon;
@@ -1336,18 +1218,13 @@ insert into storage.buckets (id, name, public) values ('product-photos', 'produc
 drop policy if exists photos_owner_insert on storage.objects;
 create policy photos_owner_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'product-photos' and (storage.foldername(name))[1] = public.my_shop_id()::text);
--- A shop can remove its own photo only while no product or order uses it (an upload that didn't save).
 drop policy if exists photos_owner_delete on storage.objects;
 create policy photos_owner_delete on storage.objects for delete to authenticated
   using (bucket_id = 'product-photos' and (storage.foldername(name))[1] = public.my_shop_id()::text and public.product_photo_unused(name));
--- you (the admin) can remove a photo by hand (say, one that breaks the rules); deleting a shop keeps its photos for Records
 drop policy if exists photos_admin_delete on storage.objects;
 create policy photos_admin_delete on storage.objects for delete to authenticated
   using (bucket_id = 'product-photos' and public.is_admin());
 
-
--- ---------- live updates ----------
--- New alerts and chat messages reach the app the moment they're written (Supabase Realtime, which still checks the read rules above).
 do $rt$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
@@ -1360,9 +1237,6 @@ begin
   end if;
 end $rt$;
 
--- ---------- tidy-up every 10 minutes ----------
--- Needs Supabase's pg_cron (Database -> Extensions -> pg_cron). Without it, tidy-up still runs whenever a shop opens its app
--- or a customer places an order.
 do $cron$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
@@ -1370,8 +1244,6 @@ begin
     perform cron.schedule('shopdesk-tidy', '*/10 * * * *', 'select public.tidy()');
   end if;
 end $cron$;
--- The email backup: every 5 minutes the database asks the push sender to send what's due. Needs pg_cron and pg_net
--- (Database -> Extensions). Without them, emails still go out whenever anyone uses ShopDesk. The address is your project's.
 do $mail$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then

@@ -1,17 +1,13 @@
-// A small live map: the rider (and the customer, when they choose to show themselves) on OpenStreetMap tiles.
-// It follows the rider: no dragging or zooming, it fits whoever is on it. Dark mode dims the tiles to match.
 import React, { useEffect, useRef, useState } from 'react';
 
 const TILE = 256;
 
-// a point's position on the world map, in pixels at zoom z
 function toPixels(lat, lng, z) {
   const n = 2 ** z * TILE;
   const r = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
   return [((lng + 180) / 360) * n, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n];
 }
 
-// Straight-line distance in km between two points.
 export function kmBetween(a, b) {
   const R = 6371;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -22,7 +18,6 @@ export function kmBetween(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-// points: [{ lat, lng, kind: 'rider' | 'me', label }]
 export function LiveMap({ points, height = 220 }) {
   const ref = useRef(null);
   const [width, setWidth] = useState(340);
@@ -36,7 +31,6 @@ export function LiveMap({ points, height = 220 }) {
   }, []);
   const pts = (points || []).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!pts.length) return null;
-  // the closest zoom (up to 16) that fits everyone with room around them
   let z = 16;
   for (; z > 3; z--) {
     const px = pts.map((p) => toPixels(p.lat, p.lng, z));

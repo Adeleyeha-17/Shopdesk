@@ -1,5 +1,3 @@
-// A small card: "Add ShopDesk to your home screen" and "Turn on alerts". It stays quiet once alerts are on,
-// and "Not now" hides it for 3 days.
 import React, { useEffect, useState } from 'react';
 import { alertsState, isInstalled, turnOnAlerts, useInstall } from '../lib/alerts.js';
 import { errText } from '../lib/helpers.js';
@@ -10,7 +8,7 @@ const WORDS = {
   customer: 'Get an alert when your order moves or the shop messages you.',
   admin: 'Get an alert for problems, reports and new shops.',
 };
-const saved = new Set(); // accounts already saved on this phone in this visit
+const saved = new Set();
 
 export function AlertsPrompt({ who, userId }) {
   const [state, setState] = useState(() => (typeof window === 'undefined' ? 'none' : alertsState()));
@@ -24,7 +22,6 @@ export function AlertsPrompt({ who, userId }) {
       return false;
     }
   });
-  // Already allowed on this phone: make sure it's saved for this account (no prompt).
   useEffect(() => {
     if (state === 'on' && userId && !saved.has(userId)) {
       saved.add(userId);
@@ -49,9 +46,7 @@ export function AlertsPrompt({ who, userId }) {
   function later() {
     try {
       localStorage.setItem(LATER, String(Date.now()));
-    } catch (e) {
-      /* private browsing */
-    }
+    } catch (e) {}
     setHidden(true);
   }
   return (

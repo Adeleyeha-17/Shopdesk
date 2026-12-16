@@ -1,5 +1,3 @@
-// The Shop tab: the shop's order link, the chat with ShopDesk, buying from other shops (with the same account),
-// ShopDesk Delivery and paying online (once switched on), its sale banner and discount codes, its details, its rules (payment and delivery) and sign out.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { signOut } from '../lib/alerts.js';
@@ -17,7 +15,7 @@ import { markShared } from './GetStarted.jsx';
 import { TabIcon } from '../shared/TabIcon.jsx';
 
 export function ShopTab({ shop, data, reloadShop, say, email, openDesk, deskUnread, unread }) {
-  const buyNews = (unread && unread.others) || 0; // news on orders this shop owner placed with other shops
+  const buyNews = (unread && unread.others) || 0;
   const [v, setV] = useState({ ...shop, slugTouched: true });
   const [err, setErr] = useState('');
   const link = `${window.location.origin}/${shop.slug}`;

@@ -1,25 +1,3 @@
-// A proper Excel workbook (.xlsx) made in the browser, with nothing to install: styles, formulas (with their
-// answers already filled in, so every app shows numbers straight away), tables with filter buttons, dropdowns,
-// colour rules, frozen headers, hidden sheets and real charts. No macros, so it opens in Excel, Google Sheets,
-// WPS Office and LibreOffice.
-//
-//   const blob = await xlsxBlob({
-//     names: { PeriodStart: 'Summary!$B$5' },
-//     sheets: [{
-//       name: 'Orders', widths: [10, 14], freeze: { rows: 4, cols: 1 },
-//       rows: [[{ v: 'Orders', s: 'title' }], [], [], [{ v: 'Order', s: 'head' }, { v: 'Total', s: 'head' }],
-//              ['BB-1', { v: 5000, s: 'money' }], ...],
-//       table: { name: 'Orders', ref: 'A4:B20' }, merges: ['A1:F1'],
-//       lists: [{ ref: 'B2', source: 'Lists!$A$2:$A$9' }],
-//       rules: [{ ref: 'B5:B20', bar: '93C5FD' }, { ref: 'C5:C9', scale: ['FFFFFF', '1D4ED8'] },
-//               { ref: 'D5:D20', when: '$D5>30', style: 'bad' }],
-//       charts: [{ at: [0, 6, 8, 22], kind: 'bar', title: 'Sales', cats: "'Daily'!$A$5:$A$30", numCats: true,
-//                  series: [{ name: 'Money in', ref: "'Daily'!$C$5:$C$30", color: '2563EB' }] }],
-//     }],
-//   });
-// A cell is a value (number or text), or { v, f, s }: v the value (or the formula's answer), f a formula without
-// "=", s a style name from STYLE below.
-
 const esc = (s) =>
   String(s)
     .replace(/&/g, '&amp;')
@@ -33,16 +11,14 @@ export function col(i) {
   for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
   return s;
 }
-export const cellRef = (c, r) => col(c) + (r + 1); // both from 0
+export const cellRef = (c, r) => col(c) + (r + 1);
 export const quoteSheet = (name) => `'${String(name).replace(/'/g, "''")}'`;
 
-// A moment in time as an Excel date (days since 30 Dec 1899, in the phone's own time zone).
 export function excelDate(t) {
   const ms = typeof t === 'number' ? t : Date.parse(t);
   return (ms - new Date(ms).getTimezoneOffset() * 60000) / 864e5 + 25569;
 }
 
-// ---------- styles ----------
 const NUMFMTS = [
   [164, '"₦"#,##0;[Red]-"₦"#,##0'],
   [165, '#,##0'],
@@ -56,30 +32,29 @@ const NUMFMTS = [
   [173, '0;-0;""'],
 ];
 const FONTS = [
-  '<font><sz val="11"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 0 normal
-  '<font><b/><sz val="11"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 1 bold
-  '<font><b/><sz val="18"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 2 title
-  '<font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/><family val="2"/></font>', // 3 grey note
-  '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>', // 4 white bold
-  '<font><b/><sz val="14"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 5 big bold
-  '<font><u/><sz val="11"/><color rgb="FF1D4ED8"/><name val="Calibri"/><family val="2"/></font>', // 6 link
-  '<font><b/><sz val="12"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 7 section
-  '<font><b/><sz val="12"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>', // 8 input
+  '<font><sz val="11"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="11"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="18"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="14"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><u/><sz val="11"/><color rgb="FF1D4ED8"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="12"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
+  '<font><b/><sz val="12"/><color rgb="FF111827"/><name val="Calibri"/><family val="2"/></font>',
 ];
 const FILLS = [
   '<fill><patternFill patternType="none"/></fill>',
   '<fill><patternFill patternType="gray125"/></fill>',
-  '<fill><patternFill patternType="solid"><fgColor rgb="FF111827"/><bgColor indexed="64"/></patternFill></fill>', // 2 dark
-  '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF4C2"/><bgColor indexed="64"/></patternFill></fill>', // 3 input yellow
-  '<fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/><bgColor indexed="64"/></patternFill></fill>', // 4 light grey
+  '<fill><patternFill patternType="solid"><fgColor rgb="FF111827"/><bgColor indexed="64"/></patternFill></fill>',
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF4C2"/><bgColor indexed="64"/></patternFill></fill>',
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/><bgColor indexed="64"/></patternFill></fill>',
 ];
 const BORDERS = [
   '<border><left/><right/><top/><bottom/><diagonal/></border>',
-  '<border><left/><right/><top/><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border>', // 1 line under
-  '<border><left/><right/><top style="thin"><color rgb="FF111827"/></top><bottom/><diagonal/></border>', // 2 total line
-  '<border><left style="thin"><color rgb="FFE0B400"/></left><right style="thin"><color rgb="FFE0B400"/></right><top style="thin"><color rgb="FFE0B400"/></top><bottom style="thin"><color rgb="FFE0B400"/></bottom><diagonal/></border>', // 3 input box
+  '<border><left/><right/><top/><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border>',
+  '<border><left/><right/><top style="thin"><color rgb="FF111827"/></top><bottom/><diagonal/></border>',
+  '<border><left style="thin"><color rgb="FFE0B400"/></left><right style="thin"><color rgb="FFE0B400"/></right><top style="thin"><color rgb="FFE0B400"/></top><bottom style="thin"><color rgb="FFE0B400"/></bottom><diagonal/></border>',
 ];
-// name: [numFmt, font, fill, border, align]  (align: 'r' right, 'c' centre, 'w' wrap, 'rw', '' none)
 const STYLE = {
   text: [0, 0, 0, 0, ''],
   bold: [0, 1, 0, 0, ''],
@@ -120,7 +95,6 @@ const styleId = (name) => {
   const i = STYLE_NAMES.indexOf(name || 'text');
   return i < 0 ? 0 : i;
 };
-// Colour rules use these (in order): 0 bad (red), 1 good (green), 2 muted
 const DXFS = [
   '<dxf><font><b/><color rgb="FFB91C1C"/></font><fill><patternFill><bgColor rgb="FFFEE2E2"/></patternFill></fill></dxf>',
   '<dxf><font><b/><color rgb="FF15803D"/></font><fill><patternFill><bgColor rgb="FFDCFCE7"/></patternFill></fill></dxf>',
@@ -153,7 +127,6 @@ function stylesXml() {
   );
 }
 
-// ---------- one sheet ----------
 function cellXml(ref, cell) {
   if (cell === null || cell === undefined || cell === '') return '';
   const c = typeof cell === 'object' ? cell : { v: cell };
@@ -245,7 +218,6 @@ function tableXml(t, id, headers) {
   );
 }
 
-// ---------- charts ----------
 const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 const C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
 const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -372,10 +344,7 @@ export function workbookFiles(book) {
       });
       files[`xl/drawings/drawing${drawingNo}.xml`] = drawingXml(sh.charts, first);
       files[`xl/drawings/_rels/drawing${drawingNo}.xml.rels`] = rels(drels);
-      types.push([
-        `/xl/drawings/drawing${drawingNo}.xml`,
-        'application/vnd.openxmlformats-officedocument.drawing+xml',
-      ]);
+      types.push([`/xl/drawings/drawing${drawingNo}.xml`, 'application/vnd.openxmlformats-officedocument.drawing+xml']);
     }
     files[`xl/worksheets/sheet${n}.xml`] = sheetXml({ ...sh, first: i === 0 }, rel);
     if (list.length) files[`xl/worksheets/_rels/sheet${n}.xml.rels`] = rels(list);
@@ -420,7 +389,6 @@ export function workbookFiles(book) {
   return files;
 }
 
-// ---------- zip (compressed where the browser can, stored otherwise) ----------
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;

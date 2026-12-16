@@ -1,5 +1,4 @@
 -- 046: a paid delivery order has 7 days to go out (was 5). The shop is warned at 5 days (was 3); after 7 it's
--- cancelled and the customer refunded. Run after 045. Safe to run more than once.
 
 create or replace function public.money_tidy() returns int
 language plpgsql security definer set search_path = public as $$
@@ -19,7 +18,6 @@ begin
     if r.since < now() - interval '7 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
-      -- delivery money already spent on a courier that brought it back doesn't go back
       v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 7 days');
       perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 7 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');
@@ -138,7 +136,6 @@ begin
   if st in ('completed', 'delivered') and v.status = 'out' then
     update public.orders set status = 'delivered', done_at = now(), received_by = 'shop' where id = v.id;
   elsif st in ('cancelled', 'returned') and v.status = 'out' then
-    -- a cancelled booking goes back into the courier wallet; one the courier brought back stays spent
     update public.orders set status = 'paid', out_at = null, deliver_by = null, rider_name = '', rider_phone = '', back_at = now(),
       courier_spent = greatest(courier_spent - case when st = 'cancelled' then sh.cost else 0 end, 0) where id = v.id;
     delete from public.shipments where order_id = v.id;

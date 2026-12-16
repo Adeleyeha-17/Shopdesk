@@ -1,7 +1,3 @@
-// The ShopDesk chat: one shop and ShopDesk, inside the app. The shop sees every message from ShopDesk as "ShopDesk",
-// never who wrote it. Used in the shop's app (me = 'shop') and in Admin (me = 'shopdesk'). Text, photos and videos
-// (taken there and then, or picked from the phone; videos up to 20 seconds). New messages arrive by themselves; opening the chat marks the
-// other side's messages read.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
@@ -28,7 +24,6 @@ export function ShopDeskThread({ me, shopId, draft = '', chips = null, onRead, e
       return;
     }
     const rows = me === 'shop' ? r.data || [] : (r.data && r.data.messages) || [];
-    // keep messages still sending on screen
     setMsgs((cur) => [...rows, ...(cur || []).filter((x) => x.pending)]);
     if (read.current) read.current();
   }, [me, shopId]);
@@ -44,7 +39,6 @@ export function ShopDeskThread({ me, shopId, draft = '', chips = null, onRead, e
   }, [count]);
   useEffect(() => setText(draft), [draft]);
 
-  // temp: what shows while it sends; media: { photo } or { video }
   async function send(body, media = {}, temp = {}) {
     setErr('');
     const t = { id: Number.MAX_SAFE_INTEGER - Date.now(), sender: me, body: body.trim(), pending: true, ...temp };

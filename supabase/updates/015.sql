@@ -1,10 +1,4 @@
 -- 015: invites. A shop invites another shop with its link (shopdesk.com.ng/?invite=its-link-name).
---   * settings: invites on or off (off until you switch it on in Admin), and the free months for each side
---   * shops remember which shop invited them, and when the reward was given
---   * claim_invite: a new shop that signed up from an invite link records who invited it
---   * when you record the invited shop's first paid month (Plans & payments), both shops get their free months
---   * my_invites (the Shop tab) and admin_invites (Admin > Invites); admin_save_settings saves the invite settings too
--- Safe to run more than once.
 
 alter table public.settings add column if not exists invites_on boolean not null default false;
 alter table public.settings add column if not exists invite_months integer not null default 1 check (invite_months between 0 and 12);
@@ -13,7 +7,6 @@ alter table public.shops add column if not exists invited_by uuid references pub
 alter table public.shops add column if not exists invite_rewarded_at timestamptz;
 create index if not exists shops_invited_by on public.shops (invited_by) where invited_by is not null;
 
--- A new shop (not yet reviewed, set up in the last two days) says which shop's invite link brought it.
 create or replace function public.claim_invite(p_slug text) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare me public.shops; inv public.shops; st public.settings;
@@ -32,7 +25,6 @@ begin
   return true;
 end $$;
 
--- The first paid month of an invited shop gives both shops their free months (once), while invites are on.
 create or replace function public.invite_reward() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; inv public.shops; st public.settings; v_until timestamptz;
@@ -61,7 +53,6 @@ end $$;
 drop trigger if exists plan_payments_invite on public.plan_payments;
 create trigger plan_payments_invite after insert on public.plan_payments for each row execute function public.invite_reward();
 
--- The Shop tab: is it on, the shop's link name, the reward, and the shops it brought in.
 create or replace function public.my_invites() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('on', st.invites_on, 'slug', s.slug, 'months', st.invite_months, 'new_months', st.invited_months,
@@ -72,7 +63,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s cross join public.settings st where s.owner_id = auth.uid() and st.id = 1 and st.invites_on;
 $$;
 
--- Admin > Invites: the settings and every invite.
 create or replace function public.admin_invites() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin

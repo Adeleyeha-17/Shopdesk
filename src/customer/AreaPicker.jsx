@@ -1,4 +1,3 @@
-// The area picker at checkout: a bottom sheet with a search box, Lagos areas, other cities, and "Somewhere else".
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LAGOS, CITIES } from './areas.js';
 
@@ -84,11 +83,7 @@ export function AreaPicker({ value, onPick, onClose }) {
                 placeholder="Type your area or town"
                 aria-label="Your area or town"
               />
-              <button
-                className="btn small"
-                disabled={other.trim().length < 2}
-                onClick={() => choose(other.trim())}
-              >
+              <button className="btn small" disabled={other.trim().length < 2} onClick={() => choose(other.trim())}>
                 Use this
               </button>
             </div>

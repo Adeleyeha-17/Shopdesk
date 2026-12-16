@@ -1,7 +1,3 @@
-// /shops: the Shops tab. Every shop the customer has opened on this phone, plus every shop they've ordered from on
-// their account (so the list follows them to a new phone), newest first. No more digging through WhatsApp for a link.
-// At the top, the shop with something waiting in its cart. Edit takes a shop off the list.
-// Below (or the whole page, for someone with no shops yet): Shops near you.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -20,10 +16,8 @@ import { NearYou } from './NearYou.jsx';
 
 const inCart = (slug) => Object.values(loadCart(slug)).reduce((a, q) => a + (q > 0 ? q : 0), 0);
 const isLive = (o) =>
-  !['delivered', 'cancelled'].includes(o.status) ||
-  (o.status === 'delivered' && o.received_by !== 'customer');
+  !['delivered', 'cancelled'].includes(o.status) || (o.status === 'delivered' && o.received_by !== 'customer');
 
-// "Opened today", "Opened yesterday", "Opened 3 days ago", "Opened on Sat, 2 Nov"
 function openedText(at) {
   const days = Math.round((startOfDay(Date.now()) - startOfDay(at)) / DAY);
   if (days <= 0) return 'Opened today';
@@ -32,7 +26,6 @@ function openedText(at) {
   return 'Opened on ' + dayOf(at);
 }
 
-// one line on where things stand with a shop: the cart, an order on its way, past orders, or when it was opened
 function stateOf(s) {
   if (s.cart > 0) return ['cart', `${s.cart} in your cart${s.cartTotal ? ' · ' + naira(s.cartTotal) : ''}`];
   const live = s.orders.find(isLive);
@@ -52,14 +45,14 @@ const Chevron = () => (
 );
 
 export function ShopsPage() {
-  const [kept, setKept] = useState(myShops); // shops opened on this phone
-  const [orders, setOrders] = useState(null); // their orders on their account (null until known)
+  const [kept, setKept] = useState(myShops);
+  const [orders, setOrders] = useState(null);
   const [uid, setUid] = useState(null);
   const [find, setFind] = useState('');
   const [editing, setEditing] = useState(false);
   const [toast, say, closeToast] = useToast();
-  const [notes, setNotes] = useState({}); // the newest message from each shop: { slug: { body, at, unread } }
-  const [feedStamp, setFeedStamp] = useState(0); // news from a shop arrived: load From shops you follow again
+  const [notes, setNotes] = useState({});
+  const [feedStamp, setFeedStamp] = useState(0);
   const inbox = useInbox(uid, {
     title: 'Shops',
     onAlert: (n) => {
@@ -67,7 +60,6 @@ export function ShopsPage() {
       if (n && n.kind === 'shop_news') setFeedStamp(Date.now());
     },
   });
-  // messages shops sent this customer ("We have new stock in!"), shown on that shop's row; seeing them here reads them
   async function loadNotes() {
     const { data } = await supabase
       .from('notifications')
@@ -81,8 +73,7 @@ export function ShopsPage() {
       if (slug && !m[slug]) m[slug] = { body: n.body, at: n.created_at, unread: !n.read_at };
     });
     setNotes(m);
-    if ((data || []).some((n) => !n.read_at))
-      setTimeout(() => inbox.unread.markRead(null, 'shop_message'), 1500);
+    if ((data || []).some((n) => !n.read_at)) setTimeout(() => inbox.unread.markRead(null, 'shop_message'), 1500);
   }
   useEffect(() => {
     if (uid) loadNotes();
@@ -99,7 +90,6 @@ export function ShopsPage() {
       window.removeEventListener('storage', f);
     };
   }, []);
-  // signed in: add the shops they've ordered from, with where each order stands
   useEffect(() => {
     let live = true;
     supabase.auth.getSession().then(async ({ data }) => {
@@ -119,7 +109,6 @@ export function ShopsPage() {
   }, []);
   useBusy(orders === null);
 
-  // one list: the shops on this phone first, then shops only known from orders; newest activity first
   const hidden = hiddenShops();
   const bySlug = new Map();
   kept.forEach((s) => bySlug.set(s.slug, { ...s, orders: [] }));
@@ -139,10 +128,7 @@ export function ShopsPage() {
     })
     .sort((a, b) => b.last - a.last);
   const words = find.trim().toLowerCase();
-  const shown = words
-    ? shops.filter((s) => (s.name + ' ' + (s.blurb || '')).toLowerCase().includes(words))
-    : shops;
-  // the newest shop with something in its cart
+  const shown = words ? shops.filter((s) => (s.name + ' ' + (s.blurb || '')).toLowerCase().includes(words)) : shops;
   const resume = !words && !editing ? shops.find((s) => s.cart > 0) : null;
 
   function remove(s) {
@@ -152,7 +138,6 @@ export function ShopsPage() {
   }
 
   const tabs = <CustomerTabs active="shops" unread={inbox.count} shopNews={inbox.shopCount} />;
-  // no shops of their own yet: the whole page is Shops near you
   if (!shops.length && orders !== null)
     return (
       <Page tabs={tabs}>
@@ -225,11 +210,7 @@ export function ShopsPage() {
               <li key={s.slug}>
                 <a className="shoprow" href={'/' + s.slug}>
                   <span className={'shop-pic' + (pic ? '' : ' letter')} aria-hidden="true">
-                    {pic ? (
-                      <img src={photoUrl(pic)} alt="" loading="lazy" />
-                    ) : (
-                      (s.name.trim()[0] || '?').toUpperCase()
-                    )}
+                    {pic ? <img src={photoUrl(pic)} alt="" loading="lazy" /> : (s.name.trim()[0] || '?').toUpperCase()}
                   </span>
                   <span className="shop-info">
                     <strong>{s.name}</strong>
@@ -250,11 +231,7 @@ export function ShopsPage() {
                   {!editing && <Chevron />}
                 </a>
                 {editing && (
-                  <button
-                    className="shop-x"
-                    onClick={() => remove(s)}
-                    aria-label={`Take ${s.name} off your list`}
-                  >
+                  <button className="shop-x" onClick={() => remove(s)} aria-label={`Take ${s.name} off your list`}>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M6 12h12" />
                     </svg>

@@ -1,4 +1,3 @@
-// Small helpers for the admin pages: status names, short dates, the plan label for a shop, and spreadsheet export.
 import { DAY } from '../lib/dates.js';
 
 export const STATUS = {

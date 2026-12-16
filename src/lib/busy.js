@@ -1,7 +1,3 @@
-// The thin loading bar at the top of the screen (shared/LoadingBar.jsx). Anything that loads says so here, and the
-// bar runs until everything has finished.
-//   useBusy(flag)   in a page: the bar runs while flag is true
-//   pulse()         a short run, when moving to another page
 import { useEffect } from 'react';
 
 let running = 0;

@@ -1,5 +1,3 @@
-// /email-off?t=<secret>: the "Stop these emails" link in every email. Works without signing in, and asks before
-// turning emails off (link checkers in mail apps open every link, so opening the page alone changes nothing).
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';

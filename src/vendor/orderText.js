@@ -1,4 +1,3 @@
-// Text about an order that the vendor copies or reads: the items list and the payment message for the customer.
 import { naira, toPay, owes } from '../lib/money.js';
 import { orderCode } from '../lib/helpers.js';
 
@@ -6,7 +5,6 @@ export function itemsText(o) {
   return (o.order_items || []).map((i) => i.qty + ' × ' + i.name).join(', ');
 }
 
-// ShopDesk Delivery orders are paid online, on the order page.
 export function payOnlineMessage(shop, o) {
   return (
     `Hi ${o.customer_name.split(' ')[0]}, thank you for your order ${orderCode(shop, o)} (${itemsText(o)}).\n` +

@@ -1,10 +1,8 @@
-// Announcements: a notice at the top of every vendor's app. Customers never see these.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
 import { short } from './adminHelpers.js';
 
-// ---------- Announcements ----------
 export function AnnouncementsPage({ d, say, load }) {
   const [v, setV] = useState({ title: '', body: '', days: '7' });
   const [err, setErr] = useState('');
@@ -89,15 +87,11 @@ export function AnnouncementsPage({ d, say, load }) {
                 <div key={n.id} className="arow">
                   <span>
                     <strong>{n.title}</strong>{' '}
-                    <span className={'chip ' + (n.live ? 'paid' : 'done')}>
-                      {n.live ? 'Showing' : 'Ended'}
-                    </span>
+                    <span className={'chip ' + (n.live ? 'paid' : 'done')}>{n.live ? 'Showing' : 'Ended'}</span>
                     {n.body && <div className="sub wrap">{n.body}</div>}
                     <div className="sub">
                       Posted {short(n.created_at)}
-                      {n.ends_at
-                        ? ` · ${n.live ? 'ends' : 'ended'} ${short(n.ends_at)}`
-                        : ' · until you end it'}
+                      {n.ends_at ? ` · ${n.live ? 'ends' : 'ended'} ${short(n.ends_at)}` : ' · until you end it'}
                     </div>
                   </span>
                   {n.live && (

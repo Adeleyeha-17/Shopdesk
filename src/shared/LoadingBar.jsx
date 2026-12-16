@@ -1,10 +1,8 @@
-// The thin bar across the top of the screen while a page loads (see lib/busy.js): it moves quickly at first,
-// slows down as it waits, then fills and fades when the page is ready.
 import React, { useEffect, useState } from 'react';
 import { onBusy } from '../lib/busy.js';
 
 export function LoadingBar() {
-  const [bar, setBar] = useState(null); // null: hidden, or { run, at } with at from 0 to 1
+  const [bar, setBar] = useState(null);
   useEffect(() => {
     let tick = null;
     let hide = null;

@@ -1,5 +1,3 @@
-// ShopDesk Admin at /admin. Only your one owner account gets in (the database checks it again on every call).
-// Wide layout for a laptop: a menu on the left, the chosen page on the right, and one pop-up for every action.
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { signOut } from '../lib/alerts.js';
@@ -24,12 +22,10 @@ import { useLive } from '../lib/alerts.js';
 import { RecordsPage } from './RecordsPage.jsx';
 import { AlertsPrompt } from '../shared/AlertsPrompt.jsx';
 
-// ShopDesk Admin. Only your one owner account gets past is_admin(); the database checks it again on every call.
 export function AdminApp() {
   const [session, setSession] = useState(undefined);
   const [ok, setOk] = useState(undefined);
   const [checkErr, setCheckErr] = useState(null);
-  // a failed check (no connection) is not the same as "not an admin": say which it was
   const check = useCallback(async () => {
     const { data, error } = await supabase.rpc('is_admin');
     if (error) setCheckErr(error);
@@ -57,22 +53,13 @@ export function AdminApp() {
   if (session === undefined || (session && ok === undefined))
     return (
       <AdminFrame>
-        {checkErr ? (
-          <LoadError error={checkErr} onRetry={check} what="Admin" />
-        ) : (
-          <p className="note">Loading…</p>
-        )}
+        {checkErr ? <LoadError error={checkErr} onRetry={check} what="Admin" /> : <p className="note">Loading…</p>}
       </AdminFrame>
     );
   if (!session)
     return (
       <AdminFrame>
-        <SignIn
-          owner
-          path="/admin"
-          title="Admin sign-in"
-          note="For the ShopDesk admin only."
-        />
+        <SignIn owner path="/admin" title="Admin sign-in" note="For the ShopDesk admin only." />
       </AdminFrame>
     );
   if (!ok)
@@ -80,9 +67,7 @@ export function AdminApp() {
       <AdminFrame right={out}>
         <div className="center">
           <h2>Not an admin account</h2>
-          <p className="note">
-            {session.user.email} is a shop account. Sign out, then sign in with the admin email.
-          </p>
+          <p className="note">{session.user.email} is a shop account. Sign out, then sign in with the admin email.</p>
           <a className="btn ghost" href="/" style={{ textAlign: 'center', textDecoration: 'none' }}>
             Go to my shop
           </a>
@@ -160,7 +145,9 @@ function AdminLayout({ out, email, userId }) {
       setErr(errText(bad.error));
       return;
     }
-    const [o, attention, growth, reports, audit, notices, problems, threads, verifies, idChecks] = res.map((r) => r.data);
+    const [o, attention, growth, reports, audit, notices, problems, threads, verifies, idChecks] = res.map(
+      (r) => r.data,
+    );
     setD({ o, attention, growth, reports, audit, notices, problems, threads, verifies, idChecks });
     setErr('');
   }, []);

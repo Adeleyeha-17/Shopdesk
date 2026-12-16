@@ -1,5 +1,3 @@
-// Light, Dark or Same as phone: on the customer's Account page and the shop owner's Shop tab.
-// ThemeButton is the sun/moon at the top of Admin, flipping between light and dark.
 import React from 'react';
 import { THEMES, setTheme, shownTheme, useTheme } from '../lib/theme.js';
 

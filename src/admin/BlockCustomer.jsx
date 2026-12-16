@@ -1,5 +1,3 @@
-// Block a customer who abuses ShopDesk (threats, fake reports, scams): they can't order, write or report until you
-// unblock them. Shops that misbehave are suspended instead. Needs a reason; it goes in the Log.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';

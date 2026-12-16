@@ -1,8 +1,6 @@
-// Order photos on screen: a strip of thumbnails (tap one to open it), and a picker for adding up to 3.
 import React, { useEffect, useState } from 'react';
 import { orderPhotoLinks, videoLink } from '../lib/photos.js';
 
-// Thumbnails of private order photos. paths: ['1043/c-....jpg', ...]
 export function PhotoStrip({ paths, label }) {
   const [links, setLinks] = useState({});
   const key = (paths || []).join('|');
@@ -29,7 +27,6 @@ export function PhotoStrip({ paths, label }) {
   );
 }
 
-// Choose photos from the phone (or take them). files: File[]; setFiles(next)
 export function PhotoPicker({ id, files, setFiles, max = 3, label = 'Add photos (optional)' }) {
   const [previews, setPreviews] = useState([]);
   useEffect(() => {
@@ -77,7 +74,6 @@ export function PhotoPicker({ id, files, setFiles, max = 3, label = 'Add photos 
   );
 }
 
-// A video in a chat. local: the file being sent, shown from the phone while it uploads.
 export function ChatVideo({ path, local }) {
   const [src, setSrc] = useState(local || null);
   useEffect(() => {

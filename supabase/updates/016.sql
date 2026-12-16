@@ -1,25 +1,12 @@
 -- 016: Pay online (Paystack) and ShopDesk Delivery (Shipbubble). Both are off until you switch them on in Admin > Payments & delivery.
---   * Pay online: the customer pays once through Paystack. The goods money goes to the shop's bank (a Paystack subaccount made
---     from the bank details the shop already gave); the ShopDesk Delivery fee comes to ShopDesk. ShopDesk never holds the shop's money.
---     Paystack's fee and a small ShopDesk fee are added on top for the customer who chooses to pay online, so the shop gets the
---     full amount. Paying the shop by transfer stays free.
---   * ShopDesk Delivery: the shop gets courier prices on a new order, picks one, and books the pickup once it's paid and packed.
---     ShopDesk pays the courier from its own courier wallet; the customer and the shop follow the delivery on the order.
---     While it's on, every new delivery order goes with ShopDesk Delivery and is paid online: no own riders, and no "Money in"
---     or transfer for those orders. Pick-up orders can still be paid to the shop by transfer.
---   * The money server function ("money") talks to Paystack and Shipbubble with keys kept only in Supabase, and calls these functions.
--- Safe to run more than once.
 
 alter table public.settings add column if not exists online_pay_on boolean not null default false;
 alter table public.settings add column if not exists delivery_on boolean not null default false;
 alter table public.settings add column if not exists delivery_margin integer not null default 0 check (delivery_margin between 0 and 20000);
--- who pays Paystack's fee: the customer (added on top when they choose to pay online, so the shop gets the full amount),
--- the shop (taken from its share), or ShopDesk (when the delivery fee is in the payment)
 alter table public.settings add column if not exists paystack_fee_by text not null default 'customer';
 alter table public.settings drop constraint if exists settings_paystack_fee_by_check;
 alter table public.settings add constraint settings_paystack_fee_by_check check (paystack_fee_by in ('customer', 'shop', 'shopdesk'));
 alter table public.settings alter column paystack_fee_by set default 'customer';
--- ShopDesk's own fee on each online payment (naira), paid by the customer on top, like the card fee
 alter table public.settings add column if not exists online_service_fee integer not null default 50 check (online_service_fee between 0 and 1000);
 
 alter table public.shops add column if not exists pickup_address text not null default '' check (char_length(pickup_address) <= 200);
@@ -28,7 +15,6 @@ alter table public.shops add column if not exists paystack_subaccount text;
 alter table public.shops add column if not exists paystack_for text;
 grant update (pickup_address) on public.shops to authenticated;
 
--- a new pickup address has to be checked by the courier service again
 create or replace function public.shops_pickup_reset() returns trigger
 language plpgsql as $$
 begin
@@ -45,15 +31,14 @@ alter table public.orders add column if not exists delivery_quote jsonb;
 alter table public.payments drop constraint if exists payments_method_check;
 alter table public.payments add constraint payments_method_check check (method in ('tap', 'alert', 'notification', 'online'));
 
--- Each time a customer starts paying online. amount and delivery_part are in naira.
 create table if not exists public.online_payments (
   reference text primary key check (char_length(reference) between 8 and 60),
   order_id bigint not null references public.orders(id) on delete cascade,
   shop_id uuid not null references public.shops(id) on delete cascade,
   amount integer not null check (amount > 0),
   delivery_part integer not null default 0 check (delivery_part >= 0),
-  fee integer not null default 0 check (fee >= 0), -- Paystack's fee, paid by the customer on top of amount
-  service integer not null default 0 check (service >= 0), -- ShopDesk's fee, paid by the customer on top of amount
+  fee integer not null default 0 check (fee >= 0),
+  service integer not null default 0 check (service >= 0),
   status text not null default 'started' check (status in ('started', 'paid')),
   created_at timestamptz not null default now(),
   paid_at timestamptz
@@ -62,7 +47,6 @@ create index if not exists online_payments_order on public.online_payments (orde
 alter table public.online_payments enable row level security;
 revoke all on public.online_payments from anon, authenticated;
 
--- ShopDesk Delivery bookings. cost: what the courier took from ShopDesk's wallet; price: what the customer paid for delivery.
 create table if not exists public.shipments (
   order_id bigint primary key references public.orders(id) on delete cascade,
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -85,14 +69,11 @@ create policy shipments_own on public.shipments for select to authenticated usin
 revoke all on public.shipments from anon, authenticated;
 grant select on public.shipments to authenticated;
 
--- What the apps need to know: is Pay online on, is ShopDesk Delivery on.
 create or replace function public.money_switches() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('online', online_pay_on, 'delivery', delivery_on, 'fee_by', paystack_fee_by) from public.settings where id = 1;
 $$;
 
--- Everything the money function needs to get courier prices for a new delivery order (the shop's own order, unpaid).
--- ShopDesk Delivery is paid online, so the shop's payout account has to be one Paystack can pay.
 create or replace function public.money_quote_info(p_order bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); s public.shops; st public.settings;
@@ -115,7 +96,6 @@ begin
     'margin', st.delivery_margin);
 end $$;
 
--- The courier prices the money function got, kept on the order so the shop can only pick one of them.
 create or replace function public.money_save_quotes(p_order bigint, p_quotes jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -124,8 +104,6 @@ begin
   update public.orders set delivery_quotes = jsonb_build_object('at', now(), 'list', coalesce(p_quotes, '[]'::jsonb)) where id = v.id;
 end $$;
 
--- The shop picks a courier and the order is confirmed. When the customer pays delivery, that price is the delivery fee; when the
--- shop covers delivery, the price comes out of the customer's payment for the items.
 create or replace function public.money_pick_quote(p_order bigint, p_courier text, p_service text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); q jsonb;
@@ -141,8 +119,6 @@ begin
   return q;
 end $$;
 
--- While ShopDesk Delivery is on, delivery orders go with a courier the shop picks and are paid online: the shop can't type its
--- own fee, mark the money in, or hand it to its own rider, and the customer pays on the order page.
 create or replace function public.set_delivery_fee(p_order bigint, p_fee int) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -150,7 +126,6 @@ begin
   if v.mode <> 'delivery' then raise exception 'This order is a pick-up.'; end if;
   if v.status not in ('awaiting', 'part') then raise exception 'The fee is locked once paid.'; end if;
   if p_fee is null or p_fee < 0 or p_fee > 1000000 then raise exception 'Enter a delivery fee in naira.'; end if;
-  -- with ShopDesk Delivery on, new deliveries go with a courier the shop picks (orders confirmed before keep their fee)
   if (select delivery_on from public.settings where id = 1) and (v.delivery_fee is null or v.delivery_by = 'shopdesk') then
     raise exception 'Pick a courier: deliveries go with ShopDesk Delivery.'; end if;
   update public.orders set delivery_fee = p_fee, delivery_by = 'shop', delivery_quote = null, confirmed_at = coalesce(confirmed_at, now()) where id = v.id;
@@ -195,7 +170,6 @@ begin
   if v.status not in ('paid', 'out') then raise exception 'Only paid orders can go out.'; end if;
   if v.status = 'paid' and exists (select 1 from public.order_items where order_id = v.id and not packed) then raise exception 'Tick every item as packed first.'; end if;
   if char_length(trim(coalesce(p_rider_name, ''))) < 2 then raise exception 'Enter the rider''s name.'; end if;
-  -- the customer taps "Call rider", so it must be a Nigerian mobile number that rings (0803 123 4567, +234 803 123 4567)
   if regexp_replace(coalesce(p_rider_phone, ''), '\D', '', 'g') !~ '^(234|0)?[789][01][0-9]{8}$' then raise exception 'Check the rider''s number, like 0803 123 4567.'; end if;
   if p_deliver_by is null or p_deliver_by < now() - interval '5 minutes' or p_deliver_by > now() + interval '14 days' then raise exception 'Pick a delivery time within 14 days.'; end if;
   if v.status = 'out' and v.deliver_by is distinct from p_deliver_by then
@@ -221,7 +195,6 @@ drop function if exists public.admin_delivery_paid(uuid);
 alter table public.shipments drop column if exists paid_online;
 alter table public.shipments drop column if exists billed_at;
 
--- The customer starts paying online: records the attempt and returns what Paystack needs.
 create or replace function public.money_start_payment(p_token uuid, p_ref text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders; s public.shops; st public.settings; v_due int; v_delivery int; v_fee int; v_service int;
@@ -237,7 +210,6 @@ begin
   if s.status <> 'active' then raise exception 'This shop isn''t taking orders.'; end if;
   v_due := v.items_total + case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else 0 end - v.amount_paid;
   if v_due <= 0 then raise exception 'Nothing is left to pay.'; end if;
-  -- ShopDesk's part: the courier price, paid by the customer on top, or taken from the items when the shop covers delivery
   v_delivery := case when v.delivery_by = 'shopdesk' and v.amount_paid = 0 then
     case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else coalesce((v.delivery_quote->>'price')::int, 0) end else 0 end;
   v_service := st.online_service_fee;
@@ -250,7 +222,6 @@ begin
       'subaccount', s.paystack_subaccount, 'subaccount_for', s.paystack_for));
 end $$;
 
--- Paystack confirmed the payment (the money function checked it with Paystack first). Safe to call twice for the same payment.
 create or replace function public.money_paid(p_ref text, p_kobo bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.online_payments; v public.orders; v_due int; v_amt int;
@@ -271,7 +242,6 @@ begin
   else
     v_amt := 0;
   end if;
-  -- the shop covers delivery: what it paid ShopDesk for the courier shows in its money out
   if v_amt > 0 and p.delivery_part > 0 and v.delivery_paid_by <> 'customer' then
     insert into public.money_out (shop_id, amount, kind, note) values (v.shop_id, p.delivery_part, 'transport',
       left('ShopDesk Delivery for ' || public.order_code((select order_prefix from public.shops where id = v.shop_id), v.id), 80));
@@ -283,7 +253,6 @@ begin
   return jsonb_build_object('order_id', p.order_id, 'credited', v_amt);
 end $$;
 
--- Everything the money function needs to book the courier for a paid, packed order.
 create or replace function public.money_book_info(p_order bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order);
@@ -297,7 +266,6 @@ begin
   return jsonb_build_object('quote', v.delivery_quote, 'info', public.money_quote_info_paid(v.id));
 end $$;
 
--- Same as money_quote_info, for an order that's already paid (used to get fresh prices when the old ones have expired).
 create or replace function public.money_quote_info_paid(p_order bigint) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -310,7 +278,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where o.id = p_order;
 $$;
 
--- The courier is booked: save it, and the order goes out with the courier.
 create or replace function public.money_save_shipment(p_order bigint, p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); v_eta timestamptz;
@@ -326,7 +293,6 @@ begin
   where id = v.id;
 end $$;
 
--- A status update from the courier service (the money function checked it came from Shipbubble).
 create or replace function public.money_ship_update(p_sb_order text, p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare sh public.shipments; v public.orders; st text := lower(coalesce(p->>'status', ''));
@@ -348,8 +314,6 @@ begin
   return jsonb_build_object('found', true, 'status', st);
 end $$;
 
--- Paystack's fee, added on top so that what's left after the fee is p_base (naira): 1.5% + ₦100, the ₦100 waived under
--- ₦2,500, at most ₦2,000. Rounded up, so the shop always gets the full amount.
 create or replace function public.online_fee(p_base int) returns int
 language sql immutable set search_path = public as $$
   select case when coalesce(p_base, 0) <= 0 then 0
@@ -357,7 +321,6 @@ language sql immutable set search_path = public as $$
     else least(ceil((p_base + 100) / 0.985)::int - p_base, 2000) end;
 $$;
 
--- The order page: can it be paid online (and the card fee the customer pays on top), and how its ShopDesk Delivery is going.
 create or replace function public.order_money(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -366,7 +329,6 @@ language sql stable security definer set search_path = public as $$
     'fee', case when st.paystack_fee_by = 'customer' then public.online_fee(st.online_service_fee +
       o.items_total + case when o.delivery_paid_by = 'customer' then coalesce(o.delivery_fee, 0) else 0 end - o.amount_paid) else 0 end,
     'service', st.online_service_fee,
-    -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk',
     'wait', st.delivery_on and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,
@@ -376,7 +338,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id cross join public.settings st where o.public_token = p_token and st.id = 1;
 $$;
 
--- Admin > Payments & delivery.
 create or replace function public.admin_money() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin

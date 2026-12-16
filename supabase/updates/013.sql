@@ -1,22 +1,11 @@
 -- 013: the sales report.
---   * orders keep the customer's area and where they came from; order lines keep the price before a sale
---   * customers' saved details keep their area; shops get a monthly goal
---   * money out: what a shop spends (restock, packaging, transport...), with ShopDesk plan payments added automatically
---   * place_order saves the area, the source and the price before a sale
---   * shops can message their customers inside ShopDesk (message_customer)
---   * on the last day of every month each shop gets its monthly report alert (send_monthly_reports, by cron)
--- Safe to run more than once. Run it before publishing the app version with the new Sales tab.
 
--- The sales report (update 013): the customer's area, where they came from (Instagram, TikTok, a WhatsApp link...),
--- the price before a sale on each line, and the shop's monthly goal.
 alter table public.orders add column if not exists area text not null default '' check (char_length(area) <= 40);
 alter table public.orders add column if not exists source text not null default 'direct'
   check (source in ('whatsapp', 'instagram', 'tiktok', 'facebook', 'snapchat', 'x', 'direct'));
 alter table public.order_items add column if not exists was_price integer check (was_price > 0);
 alter table public.customers add column if not exists area text not null default '' check (char_length(area) <= 40);
 alter table public.shops add column if not exists monthly_goal integer not null default 0 check (monthly_goal between 0 and 2000000000);
--- Money out: what a shop spends to run (restock, packaging, transport...), so Sales shows what's left.
--- ShopDesk plan payments are added here automatically (money_out_from_plan below).
 create table if not exists public.money_out (
   id bigint generated always as identity primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -50,7 +39,6 @@ begin
   select * into v_shop from public.shops where slug = lower(p_slug);
   if not found or not public.shop_open(v_shop) or public.shop_owes(v_shop.id) then raise exception 'This shop isn''t taking orders right now.'; end if;
   perform public.tidy(v_shop.id);
-  -- no holding a shop's stock with orders you don't pay for
   if (select count(*) from public.orders where shop_id = v_shop.id and customer_id = auth.uid() and status = 'awaiting' and amount_paid = 0) >= 3 then
     raise exception 'You have 3 unpaid orders here. Pay or cancel one first.';
   end if;
@@ -67,10 +55,8 @@ begin
     if v_lat is null then raise exception 'Add a delivery address.'; end if;
     v_addr := 'Map pin ' || round(v_lat::numeric, 5) || ', ' || round(v_lng::numeric, 5);
   end if;
-  -- the area picked at checkout (deliveries only), and where the customer came from (for the shop's report)
   v_area := case when v_mode = 'delivery' then left(trim(coalesce(p_customer->>'area', '')), 40) else '' end;
   v_source := case when p_customer->>'source' in ('whatsapp', 'instagram', 'tiktok', 'facebook', 'snapchat', 'x') then p_customer->>'source' else 'direct' end;
-  -- no more than 10 orders a minute per shop from the order page, to stop floods
   if (select count(*) from public.orders where shop_id = v_shop.id and created_at > now() - interval '1 minute') >= 10 then
     raise exception 'Too many orders at once. Try again in a minute.';
   end if;
@@ -78,7 +64,6 @@ begin
   values (v_shop.id, auth.uid(), left(trim(p_customer->>'name'), 60), left(trim(coalesce(p_customer->>'phone', '')), 20), v_mode,
           v_addr, 0, v_shop.delivery_paid_by, v_lat, v_lng, v_area, v_source)
   returning * into v_order;
-  -- signed-in customers: remember their details for next time (an address they typed, not a map pin)
   if auth.uid() is not null then
     insert into public.customers (user_id, name, phone, address, area)
     values (auth.uid(), v_order.customer_name, v_order.customer_phone, case when v_addr like 'Map pin %' then '' else v_addr end, v_area)
@@ -117,7 +102,6 @@ begin
     'delivery_pending', v_mode = 'delivery' and v_shop.delivery_paid_by = 'customer');
 end $$;
 
--- Each plan payment you record is added to that shop's money out, so its report shows what ShopDesk costs.
 create or replace function public.money_out_from_plan() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -132,17 +116,12 @@ drop trigger if exists plan_payments_money_out on public.plan_payments;
 create trigger plan_payments_money_out after insert on public.plan_payments for each row execute function public.money_out_from_plan();
 revoke all on function public.money_out_from_plan() from public, anon, authenticated;
 
--- plan payments recorded before this update count as money out too (once)
 insert into public.money_out (shop_id, amount, kind, note, spent_on, created_at)
 select pp.shop_id, pp.amount, 'shopdesk', 'ShopDesk plan · ' || pp.months || ' month' || case when pp.months = 1 then '' else 's' end,
        (pp.created_at at time zone 'Africa/Lagos')::date, pp.created_at
 from public.plan_payments pp
 where pp.amount > 0 and not exists (select 1 from public.money_out m where m.shop_id = pp.shop_id and m.kind = 'shopdesk' and m.created_at = pp.created_at);
 
--- ---------- in-app messages to customers, and the month-end report ----------
--- A shop writes to one of its customers inside ShopDesk ("We miss you, new stock is in"). It shows on that shop in the
--- customer's Shops tab, with a phone alert. Only customers who have ordered from the shop, one message a week each,
--- 50 a day per shop, and no account numbers (those belong in an order's chat, where the scam check runs).
 create or replace function public.message_customer(p_customer uuid, p_body text) returns void
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; b text := left(trim(coalesce(p_body, '')), 300);
@@ -163,8 +142,6 @@ begin
   perform public.notify(p_customer, null, 'shop_message', s.name, b, '/' || s.slug);
 end $$;
 
--- On the last day of each month (9pm in Lagos, from cron below) every open shop gets "Your November report is ready",
--- which opens that month's report in the app. p_today is for tests. Sends once per shop per month.
 create or replace function public.send_monthly_reports(p_today date default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare
@@ -175,18 +152,16 @@ declare
   s public.shops; v_in bigint; v_orders int; v_out bigint; v_left bigint; n int := 0;
 begin
   if auth.uid() is not null and not public.is_admin() then raise exception 'Not allowed.'; end if;
-  if extract(day from v_today + 1) <> 1 then return 0; end if; -- only on the last day of the month
+  if extract(day from v_today + 1) <> 1 then return 0; end if;
   perform set_config('shopdesk.system', 'on', true);
   for s in select * from public.shops where status = 'active' loop
     if exists (select 1 from public.notifications where user_id = s.owner_id and kind = 'monthly_report' and url = '/?report=' || v_key || '#sales') then
       continue; end if;
-    -- money in for goods (each payment's delivery part is the rider's), orders placed, money out
     select coalesce(sum(case when o.delivery_paid_by = 'customer' and coalesce(o.delivery_fee, 0) > 0
                              then round(p.amount::numeric * o.items_total / (o.items_total + o.delivery_fee)) else p.amount end), 0)
       into v_in from public.payments p join public.orders o on o.id = p.order_id
       where p.shop_id = s.id and p.created_at >= v_start;
     select count(*) into v_orders from public.orders where shop_id = s.id and status <> 'cancelled' and created_at >= v_start;
-    -- "left" only for shops that note their own spending (the ShopDesk plan alone isn't the whole picture)
     select case when count(*) filter (where kind <> 'shopdesk') > 0 then coalesce(sum(amount), 0) else 0 end into v_out
       from public.money_out where shop_id = s.id and spent_on between v_first and v_today;
     v_left := v_in - v_out;
@@ -202,8 +177,6 @@ end $$;
 revoke all on function public.message_customer(uuid, text), public.send_monthly_reports(date), public.money_out_from_plan() from public, anon, authenticated;
 grant execute on function public.message_customer(uuid, text) to authenticated;
 
--- The month-end report: 9pm Lagos time (8pm UTC) on the 28th to the 31st; send_monthly_reports only acts on the last day.
--- With pg_net it also asks the push sender to send the phone alerts straight away.
 do $monthly$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then

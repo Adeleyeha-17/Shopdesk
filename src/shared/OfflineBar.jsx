@@ -1,5 +1,3 @@
-// A thin bar while the phone has no connection, so people know why nothing is updating.
-// When the connection comes back, the open page refreshes itself (see useLive in lib/alerts.js).
 import React, { useEffect, useState } from 'react';
 
 export function useOnline() {

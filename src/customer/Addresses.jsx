@@ -1,6 +1,3 @@
-// A customer's delivery addresses (home, office...). Account → Addresses lists them, with Add, Edit and Remove; at
-// checkout, Change opens the list to pick from, or to type a new one. An address used at checkout is saved when the
-// order is placed.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
@@ -8,7 +5,6 @@ import { AreaPicker } from './AreaPicker.jsx';
 import { areaIn } from './areas.js';
 import { PinIcon } from './NearYou.jsx';
 
-// the customer's addresses, used last first
 export async function loadAddresses() {
   const { data, error } = await supabase
     .from('customer_addresses')
@@ -17,7 +13,6 @@ export async function loadAddresses() {
   return error ? [] : data || [];
 }
 
-// The form for a new address, or for changing one: the address, and the area it's in.
 function AddressForm({ start, saveLabel, onSave, onCancel, onRemove }) {
   const [draft, setDraft] = useState(start);
   const [areaOpen, setAreaOpen] = useState(false);
@@ -71,22 +66,21 @@ function AddressForm({ start, saveLabel, onSave, onCancel, onRemove }) {
   );
 }
 
-// Account → Addresses: "Add a new address" on top, then each address with an Edit pencil (Remove is inside Edit).
 export function AccountAddresses({ userId }) {
   const [list, setList] = useState(null);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(null); // the id being changed
+  const [editing, setEditing] = useState(null);
   const [msg, setMsg] = useState('');
   const reload = useCallback(() => loadAddresses().then(setList), []);
   useEffect(() => {
     reload();
   }, [reload]);
-  // the address as typed, cut to size, with its area (picked, or read from the address)
   function clean(d) {
     const address = d.address.trim().slice(0, 160);
     return { address, area: (d.area || areaIn(address) || '').slice(0, 40) };
   }
-  const said = (error) => (/duplicate|unique/i.test(error.message) ? 'You saved this address already.' : errText(error));
+  const said = (error) =>
+    /duplicate|unique/i.test(error.message) ? 'You saved this address already.' : errText(error);
   async function add(d) {
     const row = clean(d);
     if (row.address.length < 3) return setMsg('Type the address: house number, street and area.');
@@ -185,14 +179,11 @@ export function AccountAddresses({ userId }) {
           </ul>
         </section>
       )}
-      {list && !list.length && !adding && (
-        <p className="sub addr-none">No saved addresses yet.</p>
-      )}
+      {list && !list.length && !adding && <p className="sub addr-none">No saved addresses yet.</p>}
     </>
   );
 }
 
-// Checkout: pick one of the saved addresses, or type a new one.
 export function AddressSheet({ list, current, onPick, onNew, onClose }) {
   const [closing, setClosing] = useState(false);
   const leaving = useRef(false);

@@ -1,10 +1,5 @@
 -- 018: bringing shops back. Every hour the database sends a shop a nudge (phone alert, and the email backup if it doesn't open
--- ShopDesk) when orders are waiting for it, when it has nothing for sale a day after approval, or when it has gone quiet for
--- 5 days. Each kind is spaced out and limited, so nobody is spammed. Needs Admin > Needs attention lists shops that haven't
--- opened ShopDesk in a week, with a WhatsApp button. Run after 017. Safe to run more than once.
 
--- Nudges: alerts (phone and email) that bring a shop back when orders are waiting, it has no products yet, or it has gone quiet.
--- One row per nudge sent, so each kind goes out at most so often.
 create table if not exists public.shop_nudges (
   id bigint generated always as identity primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -15,12 +10,6 @@ create index if not exists shop_nudges_shop on public.shop_nudges (shop_id, kind
 alter table public.shop_nudges enable row level security;
 revoke all on public.shop_nudges from anon, authenticated;
 
--- Sends the nudges that are due (the database runs it every hour). p_hour stands in for the Lagos hour, for tests.
---   orders_waiting: new orders not confirmed, or customers who say they paid, waiting over 3 hours while the shop hasn't
---                   opened ShopDesk; at most once every 20 hours, from 7am to 9pm
---   no_products:    approved over a day ago with nothing for sale; up to 3 times, 2 days apart, from 9am to 8pm
---   quiet:          has products but hasn't opened ShopDesk in 5 days; once a week, up to 4 times until it comes back,
---                   from 9am to 8pm
 create or replace function public.nudge_shops(p_hour int default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; h int := coalesce(p_hour, extract(hour from now() at time zone 'Africa/Lagos')::int);
@@ -158,7 +147,6 @@ begin
   ) t), '[]'::jsonb);
 end $$;
 
--- Nudges every hour (nudge_shops decides what is due), then the push sender sends them straight away. Needs pg_cron and pg_net.
 do $nudge$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then

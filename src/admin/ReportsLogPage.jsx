@@ -1,6 +1,3 @@
-// Reports: what customers reported about a shop, and messages either side reported (rude, threats, scams), with the
-// order it's about (what was ordered, the money, each step, and the chat). Closed ones stay below.
-// Log: every admin action, shop change, and what ShopDesk did by itself.
 import React, { useState } from 'react';
 import { atText, dayOf } from '../lib/dates.js';
 import { PhotoStrip } from '../shared/OrderPhotos.jsx';
@@ -16,9 +13,7 @@ export function ReportsPage({ d, setModal, say, load }) {
     <>
       <div className="page-head">
         <h1>Reports</h1>
-        <span className="sub">
-          About shops, and messages from either side. Close each one when it's handled.
-        </span>
+        <span className="sub">About shops, and messages from either side. Close each one when it's handled.</span>
       </div>
       {!open.length && (
         <section className="panel">
@@ -65,9 +60,7 @@ function Report({ r, setModal, say, load }) {
       ) : (
         <p className="problem-quote">“{r.reason}”</p>
       )}
-      {(r.reporter || r.contact) && (
-        <span className="sub">{[r.reporter, r.contact].filter(Boolean).join(' · ')}</span>
-      )}
+      {(r.reporter || r.contact) && <span className="sub">{[r.reporter, r.contact].filter(Boolean).join(' · ')}</span>}
       {r.customer && (
         <div className="stack-sm">
           <span className="label">

@@ -1,13 +1,15 @@
-// Needs attention: warning signs across all shops (unconfirmed payments, late deliveries, bank changes, reports...).
 import React from 'react';
 import { short } from './adminHelpers.js';
 
-// ---------- Needs attention ----------
 export function AttentionPage({ d, setModal }) {
   const groups = [
     [1, 'Act now', 'Money or trust is at risk.'],
     [2, 'Keep an eye on', 'Not urgent, but worth a message.'],
-    [3, 'Gone quiet', 'Approved shops that haven’t opened ShopDesk in a week. They get reminders; a message from you helps more.'],
+    [
+      3,
+      'Gone quiet',
+      'Approved shops that haven’t opened ShopDesk in a week. They get reminders; a message from you helps more.',
+    ],
   ];
   return (
     <>

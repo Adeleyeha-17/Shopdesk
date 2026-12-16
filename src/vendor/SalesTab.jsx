@@ -1,10 +1,3 @@
-// The Sales tab: how the shop is doing, where the money stands, and what to do today.
-// Pick a period (Today, 7 days, 30 days, This month, This year, or your own dates) and everything follows it.
-// Top to bottom: this month's goal, sales and how they compare, where the money stands (money in, and orders waiting,
-// money out, what's left), "Do this today", the sales chart, what's selling, where orders come from, when people
-// order, customers and records, then what the shop paid other ShopDesk shops ("Your buying").
-// "Full report" opens the same numbers as tables; "Download for Excel" saves them.
-// Every number comes from report.js, so the screen, the Full report and the Excel file always agree.
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira, toInt } from '../lib/money.js';
@@ -48,7 +41,6 @@ const ymd = (t) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// "▲ 18%" in green, "▼ 12%" in red; a very big jump reads "▲ 13×"
 function changeText(c, now, before) {
   if (c >= 1000) return `▲ ${Math.round(now / before)}×`;
   return `${c > 0 ? '▲' : '▼'} ${Math.abs(c)}%`;
@@ -69,14 +61,11 @@ function Tile({ label, value, now, before }) {
     <div className="dash-tile">
       <div className="label">{label}</div>
       <div className="mid">{value}</div>
-      {c !== null && c !== 0 && (
-        <div className={'sub ' + (c > 0 ? 'up' : 'down')}>{changeText(c, now, before)}</div>
-      )}
+      {c !== null && c !== 0 && <div className={'sub ' + (c > 0 ? 'up' : 'down')}>{changeText(c, now, before)}</div>}
     </div>
   );
 }
 
-// How many people looked at the shop today and this week.
 function Visitors() {
   const [v, setV] = useState(null);
   useEffect(() => {
@@ -110,14 +99,12 @@ export function SalesTab({ shop, data, say, setTab, setFocus, reloadShop, month,
   const [err, setErr] = useState('');
   const [picked, setPicked] = useState(null);
   const [view, setView] = useState('each');
-  const [full, setFull] = useState(null); // the Full report's open sheet, or null
+  const [full, setFull] = useState(null);
   const [adding, setAdding] = useState(false);
   const [reloads, setReloads] = useState(0);
   useBusy(!raw && !err);
 
-  // Reload when an order or payment changes (the app checks every minute and on every live alert).
-  const changes =
-    data.orders.map((o) => `${o.id}:${o.status}:${o.amount_paid}`).join(',') + '|' + data.payments.length;
+  const changes = data.orders.map((o) => `${o.id}:${o.status}:${o.amount_paid}`).join(',') + '|' + data.payments.length;
   useEffect(() => {
     let alive = true;
     loadReport().then(
@@ -134,16 +121,12 @@ export function SalesTab({ shop, data, say, setTab, setFocus, reloadShop, month,
     setPicked(null);
     try {
       localStorage.setItem(SAVED, k);
-    } catch (e) {
-      /* private browsing */
-    }
+    } catch (e) {}
   }
-  // one month's report ('2026-10'): its dates, then the Full report (from Monthly reports, or the month-end alert)
   function openMonth(ym) {
     const [y, m] = ym.split('-').map(Number);
     const last = new Date(y, m, 0);
-    if (+last >= startOfToday())
-      setKey('month'); // this month: "This month", compared with last month by this date
+    if (+last >= startOfToday()) setKey('month');
     else {
       setCustom({ from: `${ym}-01`, to: ymd(+last) });
       setKey('custom');
@@ -158,11 +141,9 @@ export function SalesTab({ shop, data, say, setTab, setFocus, reloadShop, month,
   }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
   const period = useMemo(() => reportPeriod(key, custom), [key, custom, raw]);
   const report = useMemo(
-    () =>
-      raw ? buildReport({ shop, data: raw, products: data.products, openOrders: data.orders, period }) : null,
+    () => (raw ? buildReport({ shop, data: raw, products: data.products, openOrders: data.orders, period }) : null),
     [raw, shop, data.products, data.orders, period],
   );
-  // what the shop paid other shops in the same period: shown on its own, never taken off sales
   const [buying, setBuying] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -272,7 +253,6 @@ export function SalesTab({ shop, data, say, setTab, setFocus, reloadShop, month,
   );
 }
 
-// What the shop paid other ShopDesk shops in this period, and a way to its orders with them. Hidden when it bought nothing.
 function BuyingCard({ b }) {
   if (!b || !b.spent) return null;
   const n = b.shops.length;
@@ -303,7 +283,6 @@ function BuyingCard({ b }) {
   );
 }
 
-// This month's goal: a ring that fills up, what's in so far, where the month is heading, and what's needed a day.
 function GoalCard({ goal, saveGoal }) {
   const [editing, setEditing] = useState(false);
   const [typed, setTyped] = useState('');
@@ -363,8 +342,7 @@ function GoalCard({ goal, saveGoal }) {
           <div className="mid">{naira(goal.soFar)} in</div>
           {goal.pace != null && (
             <div className="sub">
-              At this pace:{' '}
-              <strong className={goal.pace >= goal.amount ? 'good' : ''}>{naira(goal.pace)}</strong>
+              At this pace: <strong className={goal.pace >= goal.amount ? 'good' : ''}>{naira(goal.pace)}</strong>
             </div>
           )}
           <div className="sub">
@@ -383,9 +361,6 @@ function GoalCard({ goal, saveGoal }) {
   );
 }
 
-// Where the money stands, as a short statement: money in for the period (every order is paid in full, so nobody owes
-// anything; orders not paid yet are just waiting, and cancel after 48 hours). Money out and what's left only show once the shop has noted some spending
-// itself (until then it's one quiet "Track what you spend" link), so a half-empty "left" never looks like profit.
 function MoneyCard({ r, openFull, addOut }) {
   const m = r.money;
   return (
@@ -478,11 +453,8 @@ function Actions({ actions, onAct }) {
   );
 }
 
-// When people order: each day of the week in 3-hour blocks, darker where more orders came in.
 function HeatCard({ heat, periodName }) {
-  const blocks = heat.map((row) =>
-    Array.from({ length: 8 }, (_, b) => row[b * 3] + row[b * 3 + 1] + row[b * 3 + 2]),
-  );
+  const blocks = heat.map((row) => Array.from({ length: 8 }, (_, b) => row[b * 3] + row[b * 3 + 1] + row[b * 3 + 2]));
   const max = Math.max(1, ...blocks.flat());
   let best = null;
   blocks.forEach((row, d) => row.forEach((v, b) => (!best || v > best.v) && (best = { d, b, v })));
@@ -525,7 +497,6 @@ function HeatCard({ heat, periodName }) {
   );
 }
 
-// Horizontal bars for where orders came from, or where they went
 function ShareBars({ items, total }) {
   return (
     <div className="shares">
@@ -583,7 +554,6 @@ function SalesView({
     if (a.kind === 'quiet') openFull('quiet');
   }
 
-  // A short message about today, to copy into WhatsApp or notes.
   function todayMessage() {
     const waiting = data.orders.filter((o) => o.status === 'awaiting');
     const low = lowStock(data.products);
@@ -591,9 +561,7 @@ function SalesView({
     return (
       `${shop.name} today.\nSales so far: ${naira(t ? t.moneyIn : 0)} from ${t ? t.orders : 0} order${t && t.orders === 1 ? '' : 's'}.\n` +
       (waiting.length ? `Waiting for payment: ${waiting.length} order${waiting.length === 1 ? '' : 's'}.\n` : '') +
-      (low.length
-        ? 'Running low: ' + low.map((x) => `${x.name} (${x.stock} left)`).join(', ') + '.'
-        : 'Stock is fine.')
+      (low.length ? 'Running low: ' + low.map((x) => `${x.name} (${x.stock} left)`).join(', ') + '.' : 'Stock is fine.')
     );
   }
 
@@ -872,17 +840,13 @@ function SalesView({
           <button className="btn ghost" onClick={() => downloadSalesReport(r, shop, say)}>
             Download for Excel
           </button>
-          <button
-            className="btn ghost"
-            onClick={() => copyText(todayMessage(), say, "Today's summary copied")}
-          >
+          <button className="btn ghost" onClick={() => copyText(todayMessage(), say, "Today's summary copied")}>
             Copy today's summary
           </button>
         </div>
       </div>
       <p className="note small">
-        Updated {dayOf(new Date().toISOString())}{' '}
-        {timeOf(new Date().toISOString())}.
+        Updated {dayOf(new Date().toISOString())} {timeOf(new Date().toISOString())}.
       </p>
     </div>
   );

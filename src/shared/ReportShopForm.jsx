@@ -1,7 +1,3 @@
-// "Report this shop": a customer tells ShopDesk something went wrong. Reports show up in your admin.
-// From an order page the report names that order; on a shop page a signed-in customer can pick one of their orders,
-// so you see what was ordered and when. Reports need an account (so nobody can flood a shop with fake ones):
-// one open report per shop, and a few a day.
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase, privacyEmail } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
@@ -9,21 +5,12 @@ import { kick } from '../lib/alerts.js';
 import { dayOf } from '../lib/dates.js';
 import { SignIn } from './SignIn.jsx';
 
-export function ReportShopForm({
-  slug,
-  done,
-  token = null,
-  code = '',
-  orders = [],
-  signedIn = true,
-  path = '',
-}) {
+export function ReportShopForm({ slug, done, token = null, code = '', orders = [], signedIn = true, path = '' }) {
   const [reason, setReason] = useState('');
   const [contact, setContact] = useState('');
   const [pick, setPick] = useState(token || (orders[0] && orders[0].token) || '');
   const [out, setOut] = useState('');
   const [busy, setBusy] = useState(false);
-  // it opens under the page's footer, so bring it into view
   const box = useRef(null);
   useEffect(() => {
     if (box.current) box.current.scrollIntoView({ behavior: 'smooth', block: 'center' });

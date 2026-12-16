@@ -1,8 +1,5 @@
 -- ShopDesk update 009: shops can delete a product for good (past orders keep its details).
--- Safe to run more than once. Run in Supabase: SQL Editor -> New query -> paste -> Run.
 
--- A shop deletes a product for good. Past orders keep its name, price, size and photo (they're copied onto each order line).
--- Not while an open order has it (the stock is held for that order), and not one ShopDesk hid (that stays for the record).
 create or replace function public.delete_product(p_product uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.products;
@@ -17,7 +14,6 @@ begin
   delete from public.products where id = v.id;
 end $$;
 
--- Function rights: customers may only use the order-page functions.
 revoke all on all functions in schema public from public, anon;
 grant execute on function public.get_storefront(text), public.get_order_public(uuid), public.report_shop(text, text, text, uuid), public.customer_says_paid(uuid), public.customer_received(uuid) to anon, authenticated;
 grant execute on function public.place_order(text, jsonb, jsonb) to authenticated;
@@ -35,7 +31,6 @@ grant execute on function public.is_admin(), public.my_shop_id(), public.set_del
   public.customer_cancel(uuid), public.report_message(bigint, text), public.admin_block_user(uuid, boolean, text),
   public.admin_find_order(text), public.admin_archives(), public.admin_archive(bigint, text),
   public.seen_app(), public.my_email_settings(), public.set_email_alerts(boolean) to authenticated;
--- the "Stop these emails" page works without signing in (the secret link is the key)
 grant execute on function public.email_by_token(uuid, boolean) to anon, authenticated;
 revoke execute on function public.owned_order(bigint) from authenticated;
 revoke execute on function public.shops_watch_changes() from authenticated;

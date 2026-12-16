@@ -1,5 +1,3 @@
-// "Add money out": what the shop spent (restock, packaging, transport...), so the Sales tab can show what's left.
-// A bottom sheet: the amount, what it was for, an optional note and the date (today unless changed).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { toInt, naira } from '../lib/money.js';

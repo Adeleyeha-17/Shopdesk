@@ -1,18 +1,9 @@
 -- Update 027: product descriptions (optional, shown in the product's details on the shop page), receipts for paid orders,
--- and payment reminders: an unpaid order reminds the customer 3 hours after it was placed and 12 hours before it cancels.
--- Safe to run more than once.
 
 alter table public.products add column if not exists description text not null default '' check (char_length(description) <= 300);
 alter table public.orders add column if not exists reminders smallint not null default 0 check (reminders between 0 and 2);
 alter table public.orders add column if not exists reminded_at timestamptz;
 
--- Adds a product, or changes one, in a single step: name, photo, price and sale price, when to warn, and its choices
--- (what they're called, and each one's name, price, sale price and stock). Prices can change any time; orders already
--- placed keep the prices they were placed at. p is
---   { name, description, photo_path, price, sale_price, stock, low_at, option_label, options: [{ id, name, price, sale_price, stock }] }
--- With choices, price, sale_price and stock come from them. A stock left out (null) stays as it is; anything new needs one.
--- A description left out stays as it is (an empty one removes it).
--- A choice left out of the list is removed (orders keep its name). Returns the product's id.
 create or replace function public.save_product(p_product uuid, p jsonb) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
@@ -55,7 +46,6 @@ begin
   else
     v_label := coalesce(nullif(v_label, ''), 'Size');
     if char_length(v_label) > 20 then raise exception 'Use a shorter word for the choices, like Size or Colour.'; end if;
-    -- placeholders for a new product: the choices set its real price and stock just below
     v_price := least(greatest(coalesce((select min(public.json_int(e->'price')) from jsonb_array_elements(v_opts) e), 1), 1), 100000000);
     v_stock := 0;
   end if;
@@ -70,7 +60,6 @@ begin
     where id = v.id returning * into v;
   end if;
 
-  -- the choices: removed ones go, the rest are changed or added in the order given
   v_keep := array(select (e->>'id')::uuid from jsonb_array_elements(v_opts) e where e->>'id' ~ UUID_RE);
   delete from public.product_options where product_id = v.id and not (id = any(v_keep));
   for o in select * from jsonb_array_elements(v_opts) loop
@@ -103,7 +92,6 @@ begin
   return v.id;
 end $$;
 
--- ---------- customers: the order page ----------
 create or replace function public.get_storefront(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -117,7 +105,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.slug = lower(p_slug) and public.shop_open(s) and not public.shop_owes(s.id);
 $$;
 
--- What a customer sees about their own order (needs the private token from place_order).
 create or replace function public.get_order_public(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('order_id', o.id, 'status', o.status, 'mode', o.mode, 'items_total', o.items_total, 'delivery_fee', o.delivery_fee,
@@ -131,7 +118,6 @@ language sql stable security definer set search_path = public as $$
     'items', (select jsonb_agg(jsonb_build_object('name', i.name, 'price', i.price, 'qty', i.qty) order by i.id) from public.order_items i where i.order_id = o.id),
     'shop', jsonb_build_object('name', s.name, 'slug', s.slug, 'bank', s.bank, 'account_number', s.account_number, 'account_name', s.account_name, 'location', s.location),
     'code', public.order_code(s.order_prefix, o.id),
-    -- the receipt, once the shop has the money: who it's for, how it was paid, and any refund the customer got back
     'receipt', case when o.status in ('paid', 'out', 'delivered') and o.amount_paid > 0 then jsonb_build_object('customer', o.customer_name,
         'online', exists (select 1 from public.payments pm where pm.order_id = o.id and pm.method = 'online'),
         'refund', (select jsonb_build_object('amount', coalesce(p.owed_amount, p.refund_amount), 'at', p.refund_received_at) from public.problems p
@@ -144,7 +130,6 @@ language sql stable security definer set search_path = public as $$
     'pay_by', case when o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid then o.created_at + interval '48 hours' end,
     'can_cancel', coalesce(o.customer_id = auth.uid(), false) and o.status = 'awaiting' and o.amount_paid = 0 and not o.customer_says_paid,
     'cancel_reason', o.cancel_reason, 'cancel_note', o.cancel_note,
-    -- the problem itself, only for the customer who placed the order
     'problem', case when o.customer_id is not null and o.customer_id = auth.uid() then (select jsonb_build_object(
         'kind', p.kind, 'details', p.details, 'photos', to_jsonb(p.photos), 'status', public.problem_status(p),
         'escalated_by', coalesce(p.escalated_by, case when public.problem_status(p) = 'with_shopdesk' and p.status = 'open' then 'no_reply' end),
@@ -157,7 +142,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id where o.public_token = p_token;
 $$;
 
--- One shop on one page: details, products, orders and money by week, reports, plan payments and its history. No customer details.
 create or replace function public.admin_shop_detail(p_shop uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare s public.shops;
@@ -191,11 +175,6 @@ begin
       from (select * from public.audit_log where shop_id = s.id order by created_at desc limit 50) a left join auth.users u on u.id = a.actor));
 end $$;
 
--- Reminds customers to pay (the database runs it every hour, with the shop nudges). An unpaid order the customer can pay
--- right now (its delivery fee is set, and it isn't waiting for the shop to pick a courier) gets two reminders, from 7am to
--- 9pm Lagos time: 3 hours after it was placed, and 36 hours after (unpaid orders cancel at 48 hours). A reminder that falls
--- at night goes in the morning; if the second is already due by then, only the second goes. Nothing once the customer says
--- they've paid, the shop has the money, the order is cancelled or the shop isn't open. p_hour stands in for the Lagos hour, for tests.
 create or replace function public.remind_buyers(p_hour int default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; h int := coalesce(p_hour, extract(hour from now() at time zone 'Africa/Lagos')::int); v_end timestamp; v_last boolean;
@@ -229,8 +208,6 @@ end $$;
 
 revoke all on function public.remind_buyers(int) from public, anon, authenticated;
 
--- Nudges and payment reminders every hour (nudge_shops and remind_buyers decide what is due), then the push sender sends
--- them straight away. Needs pg_cron and pg_net.
 do $nudge$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then

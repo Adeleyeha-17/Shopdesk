@@ -1,5 +1,4 @@
 -- 023: videos in the ShopDesk chat (a shop records one or picks one from its phone; you can send one too).
--- Run after 022. Safe to run more than once.
 
 alter table public.shop_messages add column if not exists video text check (char_length(video) <= 200);
 alter table public.shop_messages drop constraint if exists shop_messages_check;
@@ -7,7 +6,6 @@ alter table public.shop_messages drop constraint if exists shop_messages_has_con
 alter table public.shop_messages add constraint shop_messages_has_content
   check (char_length(body) > 0 or photo is not null or video is not null);
 
--- Chat videos (private): chat-videos/shop-<shop id>/m-....mp4, up to 50 MB. Only the shop and you can add and see them.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('chat-videos', 'chat-videos', false, 52428800,
   array['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska'])
   on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
@@ -26,13 +24,11 @@ language sql immutable as $$
   select jsonb_build_object('id', m.id, 'sender', m.sender, 'body', m.body, 'photo', m.photo, 'video', m.video, 'created_at', m.created_at);
 $$;
 
--- What a message says in an alert or a list: its words, or Photo / Video.
 create or replace function public.shop_message_text(b text, p_photo text, p_video text) returns text
 language sql immutable as $$
   select case when coalesce(b, '') <> '' then b when p_video is not null then 'Video' else 'Photo' end;
 $$;
 
--- A photo or video in a shop's chat must be in that shop's folder.
 create or replace function public.shop_media_ok(p_shop uuid, p_photo text, p_video text) returns boolean
 language sql immutable as $$
   select (p_photo is null or p_photo ~ ('^shop-' || p_shop || '/m-[0-9a-f-]{36}\.jpg$'))
@@ -43,8 +39,6 @@ drop function if exists public.shopdesk_says(uuid, text, text);
 drop function if exists public.shopdesk_send(text, text);
 drop function if exists public.admin_shop_send(uuid, text, text);
 
--- ShopDesk writes to a shop (from Admin, and when a shop is approved, not approved, suspended, closed or reopened).
--- The shop hears it as "ShopDesk".
 create or replace function public.shopdesk_says(p_shop uuid, p_body text, p_photo text default null, p_video text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; m public.shop_messages; b text := left(trim(coalesce(p_body, '')), 2000);
@@ -59,7 +53,6 @@ begin
 end $$;
 revoke all on function public.shopdesk_says(uuid, text, text, text) from public, anon, authenticated;
 
--- The shop writes to ShopDesk (any time, also while waiting for approval or suspended). You hear about it in Admin.
 create or replace function public.shopdesk_send(p_body text, p_photo text default null, p_video text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; m public.shop_messages; b text := left(trim(coalesce(p_body, '')), 2000);
@@ -75,7 +68,6 @@ begin
   return public.shop_message_json(m);
 end $$;
 
--- Admin: write to a shop. It shows as "ShopDesk".
 create or replace function public.admin_shop_send(p_shop uuid, p_body text, p_photo text default null, p_video text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
@@ -83,7 +75,6 @@ begin
   return public.shopdesk_says(p_shop, p_body, p_photo, p_video);
 end $$;
 
--- Admin: every shop's chat with ShopDesk, the newest first, with what the shop wrote that you haven't read.
 create or replace function public.admin_shop_threads() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin

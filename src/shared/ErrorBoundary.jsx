@@ -1,5 +1,3 @@
-// If something on a page breaks, people get a calm message and a way back instead of a blank screen.
-// After an update the phone may still have the old page; that fixes itself with one reload.
 import React from 'react';
 
 export class ErrorBoundary extends React.Component {
@@ -20,9 +18,7 @@ export class ErrorBoundary extends React.Component {
         sessionStorage.setItem('sd-reloaded', '1');
         window.location.reload();
       }
-    } catch (e) {
-      /* private browsing: show the message instead */
-    }
+    } catch (e) {}
   }
   render() {
     if (!this.state.broken) return this.props.children;

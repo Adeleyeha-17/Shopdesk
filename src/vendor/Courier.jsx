@@ -1,9 +1,3 @@
-// ShopDesk Delivery on a shop's order (only when Admin has switched it on; then every delivery order goes with it and is
-// paid online):
-//   new order  -> Get courier prices, pick one; the order is confirmed and the customer pays online (the price is added
-//                 to their total, or comes out of the payment when the shop covers delivery)
-//   paid       -> once every item is packed, book the courier (ShopDesk pays them)
-//   on its way -> the courier, the rider, where it is, and the courier's tracking page
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { money } from '../lib/moneyApi.js';
@@ -11,7 +5,7 @@ import { naira } from '../lib/money.js';
 import { useShipment, ShipmentView } from '../shared/Shipment.jsx';
 
 const FRESH = 6 * 864e5;
-const STUCK = 864e5; // a day after booking with no pickup
+const STUCK = 864e5;
 const saved = (o) => {
   const q = o.delivery_quotes;
   return q && Array.isArray(q.list) && q.list.length && Date.now() - new Date(q.at).getTime() < FRESH ? q.list : null;
@@ -22,7 +16,7 @@ export function CourierPrices({ o, shop, code, run, say, goShop }) {
   const [list, setList] = useState(() => saved(o));
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState(false);
-  const covers = o.delivery_paid_by !== 'customer'; // the shop covers delivery: the price comes out of the payment
+  const covers = o.delivery_paid_by !== 'customer';
   if (!hasPickup(shop))
     return (
       <div className="courier">
@@ -109,8 +103,6 @@ export function CourierPrices({ o, shop, code, run, say, goShop }) {
   );
 }
 
-// A paid, packed order: see the couriers that can collect it now (price and time), pick one, book it. Nothing is charged
-// until Book. The customer's delivery price stays what they paid.
 export function CourierBook({ o, code, run, say, allPacked }) {
   const [list, setList] = useState(null);
   const [pick, setPick] = useState(null);
@@ -190,8 +182,7 @@ export function CourierBook({ o, code, run, say, allPacked }) {
 
 export function CourierTrack({ o }) {
   const [sh, setSh, refresh] = useShipment({ order: o.id });
-  const [booked, setBooked] = useState(null); // when it was booked
-  // the courier's news, now and every minute while it's on its way
+  const [booked, setBooked] = useState(null);
   useEffect(() => {
     if (o.status !== 'out') return undefined;
     refresh();
@@ -214,7 +205,6 @@ export function CourierTrack({ o }) {
       on = false;
     };
   }, [o.id, o.status, setSh]);
-  // not picked up a day after booking. Shipbubble can't cancel a booking once its day has come, so ShopDesk chases it.
   const waiting = sh && ['pending', 'confirmed', 'rider_assigned'].includes(sh.status);
   const stuck = o.status === 'out' && waiting && booked && Date.now() - new Date(booked).getTime() > STUCK;
   return (

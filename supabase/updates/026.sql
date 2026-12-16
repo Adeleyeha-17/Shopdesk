@@ -1,23 +1,14 @@
 -- Update 026: shop owners can buy from other shops (with the same email), never from their own shop.
--- Customers still can't open a shop. A shop's report shows what it spent buying from other shops (my_purchases).
--- Admin > Customers lists shop owners who buy, with their shop's name; blocking them only stops their buying.
--- Safe to run more than once.
 
 drop trigger if exists customers_one_role on public.customers;
 drop function if exists public.customers_one_role();
 
--- What the signed-in account is, so the app can explain before anyone fills in a form.
 create or replace function public.my_account() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('vendor', public.has_shop(auth.uid()), 'customer', public.has_shopped(auth.uid()),
     'shop_slug', (select slug from public.shops where owner_id = auth.uid()));
 $$;
 
--- Places an order in one step: checks every item belongs to the shop, holds the stock, and returns a private token
--- the customer uses to see their order. Stock is locked row by row, so two customers can't take the last piece.
--- Customers must be signed in: every order belongs to an account, so it shows in their order history.
--- Each item is { product_id, qty } plus option_id for a product with choices; it costs the sale price when there is one.
--- A delivery can come with a map pin (p_customer lat and lng, from "Use my current location"); then the address may be left out.
 create or replace function public.place_order(p_slug text, p_customer jsonb, p_items jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -28,10 +19,8 @@ begin
   if public.is_blocked(auth.uid()) then raise exception 'Your account can''t place orders. Contact ShopDesk.'; end if;
   select * into v_shop from public.shops where slug = lower(p_slug);
   if not found or not public.shop_open(v_shop) or public.shop_owes(v_shop.id) then raise exception 'This shop isn''t taking orders right now.'; end if;
-  -- shop owners can buy from other shops, but never from their own
   if v_shop.owner_id = auth.uid() then raise exception 'This is your own shop. You can''t order from it.'; end if;
   perform public.tidy(v_shop.id);
-  -- no holding a shop's stock with orders you don't pay for
   if (select count(*) from public.orders where shop_id = v_shop.id and customer_id = auth.uid() and status = 'awaiting' and amount_paid = 0) >= 3 then
     raise exception 'You have 3 unpaid orders here. Pay or cancel one first.';
   end if;
@@ -48,10 +37,8 @@ begin
     if v_lat is null then raise exception 'Add a delivery address.'; end if;
     v_addr := 'Map pin ' || round(v_lat::numeric, 5) || ', ' || round(v_lng::numeric, 5);
   end if;
-  -- the area picked at checkout (deliveries only), and where the customer came from (for the shop's report)
   v_area := case when v_mode = 'delivery' then left(trim(coalesce(p_customer->>'area', '')), 40) else '' end;
   v_source := case when p_customer->>'source' in ('whatsapp', 'instagram', 'tiktok', 'facebook', 'snapchat', 'x') then p_customer->>'source' else 'direct' end;
-  -- no more than 10 orders a minute per shop from the order page, to stop floods
   if (select count(*) from public.orders where shop_id = v_shop.id and created_at > now() - interval '1 minute') >= 10 then
     raise exception 'Too many orders at once. Try again in a minute.';
   end if;
@@ -59,7 +46,6 @@ begin
   values (v_shop.id, auth.uid(), left(trim(p_customer->>'name'), 60), left(trim(coalesce(p_customer->>'phone', '')), 20), v_mode,
           v_addr, 0, v_shop.delivery_paid_by, v_lat, v_lng, v_area, v_source)
   returning * into v_order;
-  -- signed-in customers: remember their details for next time (an address they typed, not a map pin)
   if auth.uid() is not null then
     insert into public.customers (user_id, name, phone, address, area)
     values (auth.uid(), v_order.customer_name, v_order.customer_phone, case when v_addr like 'Map pin %' then '' else v_addr end, v_area)
@@ -98,10 +84,6 @@ begin
     'delivery_pending', v_mode = 'delivery' and v_shop.delivery_paid_by = 'customer');
 end $$;
 
--- The customer taps "I've sent the money" on their order page. The shop still checks its bank app before marking it paid;
--- if it doesn't confirm within a day, the order shows up in your Needs attention list.
--- Only the account that placed an order can say they've paid or got it, so a shop can't confirm for its customer.
--- (Orders from before accounts have no owner: anyone with the link, except the shop that sold it.)
 create or replace function public.customer_order(p_token uuid) returns public.orders
 language plpgsql stable security definer set search_path = public as $$
 declare v public.orders;
@@ -115,7 +97,6 @@ begin
   return v;
 end $$;
 
--- Orders placed before signing in are saved to the account using their private links (kept on the customer's phone).
 create or replace function public.claim_orders(p_tokens uuid[]) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
@@ -123,15 +104,12 @@ begin
   if auth.uid() is null then raise exception 'Sign in first.'; end if;
   if p_tokens is null or array_length(p_tokens, 1) is null then return 0; end if;
   if array_length(p_tokens, 1) > 50 then raise exception 'Too many orders at once.'; end if;
-  -- never an order from your own shop
   update public.orders set customer_id = auth.uid() where public_token = any(p_tokens) and customer_id is null
     and shop_id not in (select id from public.shops where owner_id = auth.uid());
   get diagnostics n = row_count;
   return n;
 end $$;
 
--- What a shop owner spent buying from other shops between two days (Lagos dates, both included), for their report:
--- money they actually paid on orders that weren't cancelled, in total and per shop.
 create or replace function public.my_purchases(p_from date, p_to date) returns jsonb
 language sql stable security definer set search_path = public as $$
   with b as (
@@ -146,8 +124,6 @@ language sql stable security definer set search_path = public as $$
     'shops', coalesce((select jsonb_agg(jsonb_build_object('name', name, 'slug', slug, 'spent', spent, 'orders', orders) order by spent desc, name) from per), '[]'::jsonb));
 $$;
 
--- Admin > Customers: find a customer by name, email or phone, with their orders, problems and reports, to block them.
--- Shop owners who also buy from other shops show here too, with their shop's name.
 create or replace function public.admin_find_customers(p_q text) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare q text := lower(trim(coalesce(p_q, ''))); d text := regexp_replace(coalesce(p_q, ''), '\D', '', 'g');
@@ -174,8 +150,6 @@ begin
     limit 30) z), '[]'::jsonb);
 end $$;
 
--- Block a customer who abuses ShopDesk (insults, fake problems, unpaid orders). They can't order, write or report.
--- For a shop owner this only stops their buying: their own shop keeps running (suspend the shop for that).
 create or replace function public.admin_block_user(p_user uuid, p_block boolean, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 begin

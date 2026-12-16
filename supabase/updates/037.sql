@@ -1,8 +1,4 @@
 -- 037: shop verification. A shop sends a photo of the owner's ID card and a selfie taken in the app; you compare both with
--- the bank account name and approve or reject. Verified shops get a tick on their shop page. The photos are private (only
--- the shop can add them, only you can see them) and are deleted once you decide. No ID number is ever asked for or kept.
--- Shops you have already approved count as verified. Changing the bank account takes the tick away until it is checked again.
--- Run after 036. Safe to run more than once.
 
 alter table public.shops add column if not exists verify_status text not null default 'none';
 alter table public.shops drop constraint if exists shops_verify_status_check;
@@ -13,11 +9,9 @@ alter table public.shops add column if not exists verify_sent_at timestamptz;
 alter table public.shops add column if not exists id_photo text;
 alter table public.shops add column if not exists selfie_photo text;
 
--- shops you approved yourself before this check existed
 update public.shops set verify_status = 'verified', verified_at = coalesce(reviewed_at, now())
 where verify_status = 'none' and status in ('active', 'suspended') and reviewed_at is not null;
 
--- a new bank account means the tick has to be earned again
 create or replace function public.shops_verify_reset() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -31,7 +25,6 @@ drop trigger if exists shops_verify_reset on public.shops;
 create trigger shops_verify_reset before update of account_number, account_name, bank on public.shops
   for each row execute function public.shops_verify_reset();
 
--- who may add or see a verification photo: the shop (its own folder, add only) and you
 create or replace function public.verify_photo_access(p_name text, p_upload boolean default false) returns boolean
 language sql stable security definer set search_path = public as $$
   select case when p_upload then (storage.foldername(p_name))[1] = public.my_shop_id()::text
@@ -53,7 +46,6 @@ drop policy if exists verify_photos_admin_delete on storage.objects;
 create policy verify_photos_admin_delete on storage.objects for delete to authenticated
   using (bucket_id = 'verify-photos' and public.is_admin());
 
--- the shop sends its two photos
 create or replace function public.submit_verification(p_id_photo text, p_selfie text) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.shops; v_dir text;
@@ -74,7 +66,6 @@ end $$;
 revoke all on function public.submit_verification(text, text) from public, anon;
 grant execute on function public.submit_verification(text, text) to authenticated;
 
--- your list of shops waiting to be verified
 create or replace function public.admin_verifications() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -84,7 +75,6 @@ begin
     from public.shops s left join auth.users u on u.id = s.owner_id where s.verify_status = 'pending'), '[]'::jsonb);
 end $$;
 
--- you decide; the photos' paths come back so the app deletes them, and the shop hears it in its ShopDesk chat
 create or replace function public.admin_verify_shop(p_shop uuid, p_ok boolean, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.shops; v_note text := left(trim(coalesce(p_note, '')), 300);
@@ -106,7 +96,6 @@ end $$;
 revoke all on function public.admin_verifications(), public.admin_verify_shop(uuid, boolean, text) from public, anon;
 grant execute on function public.admin_verifications(), public.admin_verify_shop(uuid, boolean, text) to authenticated;
 
--- the shop page shows the tick
 create or replace function public.get_storefront(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(

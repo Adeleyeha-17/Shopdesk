@@ -1,5 +1,3 @@
-// A friendly empty screen: a small grey drawing, a title, a line of text and one button.
-// kind: 'scooter' (nothing on the way), 'basket' (no carts), 'bag' (nothing bought yet), 'receipt' (no past orders).
 import React from 'react';
 
 const drawings = {
@@ -14,9 +12,15 @@ const drawings = {
       <path className="e3f" d="M70 54h24a5 5 0 0 1 0 10H70a5 5 0 0 1 0-10z" />
       <path className="e3s" d="M52 61l-8-26m0 0l-6-3m6 3l9-2" />
       <rect className="e2f" x="38" y="29" width="12" height="6" rx="3" />
-      <text className="ez" x="62" y="30">z</text>
-      <text className="ez" x="72" y="22" style={{ fontSize: 13 }}>z</text>
-      <text className="ez" x="83" y="13" style={{ fontSize: 16 }}>z</text>
+      <text className="ez" x="62" y="30">
+        z
+      </text>
+      <text className="ez" x="72" y="22" style={{ fontSize: 13 }}>
+        z
+      </text>
+      <text className="ez" x="83" y="13" style={{ fontSize: 16 }}>
+        z
+      </text>
     </>
   ),
   basket: (

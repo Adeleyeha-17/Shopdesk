@@ -1,4 +1,3 @@
-// Small helpers used all over the app.
 import { backInApp, cameInApp, currentPath, direction, keepSpot, newKey, nowShowing, transition } from './motion.js';
 import { pulse } from './busy.js';
 
@@ -10,11 +9,8 @@ export const slugify = (s) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 30);
 
-// An order's code as the shop and its customers see it: the shop's initials and the order number (BB-1043).
-// Customers put it in their transfer note, so a payment can't be matched to the wrong order.
 export const orderCode = (shop, o) => `${(shop && shop.order_prefix) || 'SD'}-${o.id}`;
 
-// Turns any error into a sentence for the screen (see errors.js for every case).
 export { errText, errInfo, isNetwork } from './errors.js';
 
 export function waLink(number, text) {
@@ -24,21 +20,17 @@ export function waLink(number, text) {
   return 'https://wa.me/' + d + '?text=' + encodeURIComponent(text);
 }
 
-// A Nigerian mobile number in any usual form (0803 123 4567, +234 803 123 4567, 2348031234567), or null.
 export function ngMobile(n) {
   const d = String(n || '').replace(/\D/g, '');
   const m = d.match(/^(?:234|0)?([789][01]\d{8})$/);
   return m ? '0' + m[1] : null;
 }
-// tel: links in the international form, so the call goes through from any phone (and from a phone abroad).
 export function telLink(n) {
   const local = ngMobile(n);
   if (local) return 'tel:+234' + local.slice(1);
   return 'tel:' + String(n || '').replace(/[^\d+]/g, '');
 }
 
-// Copies text to the clipboard, then shows a short message with say().
-// Phones on a plain http:// address (like testing over home Wi-Fi) block the normal way, so there's a backup.
 const COPY_FAILED = 'Press and hold the text to copy it.';
 export function copyText(text, say, done) {
   const backup = () => {
@@ -57,21 +49,14 @@ export function copyText(text, say, done) {
       say(COPY_FAILED);
     }
   };
-  if (navigator.clipboard && window.isSecureContext)
-    navigator.clipboard.writeText(text).then(() => say(done), backup);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => say(done), backup);
   else backup();
 }
 
-// Moves to another page of the app without reloading it: the page slides (see motion.js) and starts at the top.
-// replace: true swaps the current page in the history instead of adding one, so Back skips it.
-// move: 'forward', 'back' or 'none' (tabs change at once); by default it follows how deep the pages are.
-// Changes the address shown without moving to another page (a view inside a page, like Orders → Carts).
 export function setAddress(path) {
   try {
     window.history.replaceState(window.history.state, '', path);
-  } catch (e) {
-    /* the address stays as it was; the view still changes */
-  }
+  } catch (e) {}
 }
 
 export function navigate(path, { replace = false, move } = {}) {
@@ -82,28 +67,27 @@ export function navigate(path, { replace = false, move } = {}) {
     return;
   }
   pulse();
-  transition(() => {
-    keepSpot();
-    const k = newKey();
-    if (replace) window.history.replaceState({ k }, '', path);
-    else window.history.pushState({ k, from }, '', path);
-    nowShowing(k);
-    window.scrollTo(0, 0);
-    const e = new Event('popstate');
-    e.fromApp = true;
-    window.dispatchEvent(e);
-  }, move || direction(from, to));
+  transition(
+    () => {
+      keepSpot();
+      const k = newKey();
+      if (replace) window.history.replaceState({ k }, '', path);
+      else window.history.pushState({ k, from }, '', path);
+      nowShowing(k);
+      window.scrollTo(0, 0);
+      const e = new Event('popstate');
+      e.fromApp = true;
+      window.dispatchEvent(e);
+    },
+    move || direction(from, to),
+  );
 }
 
-// The back arrow at the top of a page: back to the page before, if it was in ShopDesk; otherwise (opened straight
-// from a link in WhatsApp or an email) to the page above this one.
 export function goBack(above) {
   if (cameInApp()) backInApp();
   else navigate(above, { replace: true, move: 'back' });
 }
 
-// Links to other ShopDesk pages (<a href="/orders">) move like navigate() instead of loading the site again.
-// Links to other sites, new tabs, phone numbers, WhatsApp and #tabs work as normal links.
 export function keepLinksInApp() {
   const onClick = (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

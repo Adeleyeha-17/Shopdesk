@@ -1,5 +1,3 @@
-// The shop's chat with ShopDesk: a sheet over the app, opened from the Shop tab, a ShopDesk banner, an alert, or
-// /?shopdesk=1 (where an alert about a ShopDesk message leads).
 import React from 'react';
 import { ShopDeskThread } from '../shared/ShopDeskThread.jsx';
 import { ChatScreen } from '../shared/ChatScreen.jsx';
@@ -24,7 +22,6 @@ export function ShopDeskSheet({ shop, close, onRead }) {
   );
 }
 
-// On the Shop tab: the way in to the chat with ShopDesk.
 export function ShopDeskCard({ unread, open }) {
   return (
     <section className="card">
@@ -40,7 +37,6 @@ export function ShopDeskCard({ unread, open }) {
   );
 }
 
-// At the top of every tab while ShopDesk has written and the shop hasn't read it.
 export function ShopDeskBanner({ unread, open }) {
   if (!unread) return null;
   return (

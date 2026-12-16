@@ -1,5 +1,3 @@
-// /orders: orders on their way (updating live, with a dot on orders with news), with Order history one tap away.
-// Carts are on the Cart tab, Help and Account have their own tabs.
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -16,9 +14,7 @@ import { CustomerTabs } from './CustomerTabs.jsx';
 import { lastShop, rememberShop } from './myShops.js';
 import { Empty } from '../shared/Empty.jsx';
 
-// The label on each order in the list: [colour, words]. (The Shops tab uses it too.)
 export function orderLabel(o) {
-  // a problem the customer reported comes first while it's open
   if (o.problem === 'open') return ['warn', 'Problem · waiting for the shop'];
   if (o.problem === 'answered') return ['new', 'Problem · the shop answered'];
   if (o.problem === 'with_shopdesk') return ['warn', 'Problem · with ShopDesk'];
@@ -33,7 +29,6 @@ export function orderLabel(o) {
   return ['owe', 'Waiting for payment'];
 }
 
-// One order in a list (Ongoing, Order history): the shop, where it stands, what was in it, its code, day and total.
 export function OrderRow({ o, unread }) {
   const [tone, label] = orderLabel(o);
   return (
@@ -59,13 +54,11 @@ export function OrderRow({ o, unread }) {
   );
 }
 
-// still on its way, or still needs the customer (confirm delivery, an open problem)
 export const isLive = (o) =>
   !['delivered', 'cancelled'].includes(o.status) ||
   (o.status === 'delivered' && o.received_by !== 'customer') ||
   ['open', 'answered', 'with_shopdesk'].includes(o.problem);
 
-// A customer's orders with ShopDesk shops.
 export function MyOrdersPage() {
   const [session, setSession] = useState(undefined);
   useEffect(() => {
@@ -99,8 +92,6 @@ export function MyOrdersPage() {
   return <SignedInOrders userId={session.user.id} />;
 }
 
-// What was on screen last time, so coming back from an order shows the list straight away while it refreshes.
-// Kept in memory only (gone when the tab closes) and only for the same account.
 let last = null;
 
 function SignedInOrders({ userId }) {
@@ -113,12 +104,10 @@ function SignedInOrders({ userId }) {
   const load = useCallback(async () => {
     await supabase.rpc('claim_orders', { p_tokens: myTokens() });
     const { data, error } = await supabase.rpc('my_orders');
-    // a failed refresh keeps the list on screen; a failed first load shows "Try again"
     if (error) setLoadErr(error);
     else {
       setLoadErr(null);
       setOrders(data || []);
-      // first time here without visiting a shop: the Shop tab goes to the shop of their latest order
       if (!lastShop() && data && data[0] && data[0].slug) rememberShop(data[0].slug, data[0].shop);
     }
   }, []);
@@ -127,14 +116,17 @@ function SignedInOrders({ userId }) {
     const t = setInterval(load, 60000);
     return () => clearInterval(t);
   }, [load]);
-  // live: an order moves or a shop writes; a pop-up opens that chat
   const inbox = useInbox(userId, { onAlert: () => load(), title: 'My orders' });
   const unread = inbox.unread;
   useBusy(orders === null && !loadErr);
   const live = (orders || []).filter(isLive);
   const pastCount = (orders || []).length - live.length;
   return (
-    <Page title="My orders" kind="me" tabs={<CustomerTabs active="orders" unread={inbox.count} shopNews={inbox.shopCount} />}>
+    <Page
+      title="My orders"
+      kind="me"
+      tabs={<CustomerTabs active="orders" unread={inbox.count} shopNews={inbox.shopCount} />}
+    >
       <AlertsPrompt who="customer" userId={userId} />
       <a className="card boxed hist-row" href="/orders/history">
         <span className="hist-mark" aria-hidden="true">
@@ -144,7 +136,9 @@ function SignedInOrders({ userId }) {
         </span>
         <strong>Order history</strong>
         {pastCount > 0 && <span className="sub">{pastCount}</span>}
-        <span className="sub" aria-hidden="true">›</span>
+        <span className="sub" aria-hidden="true">
+          ›
+        </span>
       </a>
       {orders === null ? (
         loadErr ? (
@@ -162,7 +156,11 @@ function SignedInOrders({ userId }) {
         <Empty
           kind="scooter"
           title="Nothing on the way"
-          text={orders.length ? 'Orders you place show here until they reach you.' : 'Your orders will show here once you place one.'}
+          text={
+            orders.length
+              ? 'Orders you place show here until they reach you.'
+              : 'Your orders will show here once you place one.'
+          }
           action={['Find shops', '/shops']}
         />
       )}

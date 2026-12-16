@@ -1,10 +1,6 @@
 -- 031: test shops for paying online. In Admin, a shop can be marked as a test shop: paying online works for it even
--- while Pay online is off for everyone, and it stays out of Shops near you. While the Paystack key is a test key, the money
--- function lets only test shops pay online, so a test payment can never mark a real shop's order as paid.
--- Safe to run more than once.
 alter table public.shops add column if not exists pay_test boolean not null default false;
 
--- The customer starts paying online: records the attempt and returns what Paystack needs.
 create or replace function public.money_start_payment(p_token uuid, p_ref text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v public.orders; s public.shops; st public.settings; v_due int; v_delivery int; v_fee int; v_service int;
@@ -20,7 +16,6 @@ begin
   if s.status <> 'active' then raise exception 'This shop isn''t taking orders.'; end if;
   v_due := v.items_total + case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else 0 end - v.amount_paid;
   if v_due <= 0 then raise exception 'Nothing is left to pay.'; end if;
-  -- ShopDesk's part: the courier price, paid by the customer on top, or taken from the items when the shop covers delivery
   v_delivery := case when v.delivery_by = 'shopdesk' and v.amount_paid = 0 then
     case when v.delivery_paid_by = 'customer' then coalesce(v.delivery_fee, 0) else coalesce((v.delivery_quote->>'price')::int, 0) end else 0 end;
   v_service := st.online_service_fee;
@@ -33,7 +28,6 @@ begin
       'subaccount', s.paystack_subaccount, 'subaccount_for', s.paystack_for, 'test', s.pay_test));
 end $$;
 
--- The order page: can it be paid online (and the card fee the customer pays on top), and how its ShopDesk Delivery is going.
 create or replace function public.order_money(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -42,7 +36,6 @@ language sql stable security definer set search_path = public as $$
     'fee', case when st.paystack_fee_by = 'customer' then public.online_fee(st.online_service_fee +
       o.items_total + case when o.delivery_paid_by = 'customer' then coalesce(o.delivery_fee, 0) else 0 end - o.amount_paid) else 0 end,
     'service', st.online_service_fee,
-    -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk',
     'wait', st.delivery_on and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,
@@ -52,7 +45,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id cross join public.settings st where o.public_token = p_token and st.id = 1;
 $$;
 
--- Shops near you: every shop taking orders that has something to sell (test shops left out). The app sorts them by the customer's area.
 create or replace function public.shops_near() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('name', s.name, 'slug', s.slug, 'sells', s.sells, 'location', s.location,
@@ -63,7 +55,6 @@ language sql stable security definer set search_path = public as $$
     and exists (select 1 from public.products p where p.shop_id = s.id and p.active and not p.hidden_by_admin);
 $$;
 
--- One shop on one page: details, products, orders and money by week, reports, plan payments and its history. No customer details.
 create or replace function public.admin_shop_detail(p_shop uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare s public.shops;
@@ -97,7 +88,6 @@ begin
       from (select * from public.audit_log where shop_id = s.id order by created_at desc limit 50) a left join auth.users u on u.id = a.actor));
 end $$;
 
--- Admin marks a shop as a test shop for paying online, or takes the mark off. Logged.
 create or replace function public.admin_set_pay_test(p_shop uuid, p_on boolean) returns void
 language plpgsql security definer set search_path = public as $$
 begin

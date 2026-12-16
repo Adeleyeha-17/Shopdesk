@@ -1,7 +1,3 @@
-// Chat inside one order, between the shop and the customer. New messages arrive by themselves.
-// Messages can't be edited or deleted, so the chat is the record if a problem goes to ShopDesk.
-// A customer sees a warning on any message from the shop with a different account number from the one on the order.
-// Either side can report the other's message (tap it, then Report): rude, threats, scam or spam. ShopDesk sees it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { atText, clockOf, dayWord } from '../lib/dates.js';
@@ -11,7 +7,6 @@ import { channelName, kick } from '../lib/alerts.js';
 import { PhotoStrip, ChatVideo } from './OrderPhotos.jsx';
 import { MessageBox } from './MessageBox.jsx';
 
-// Nigerian account numbers have 10 digits (phone numbers have 11, so they don't count).
 const otherAccount = (t, mine) =>
   (
     String(t || '')
@@ -21,13 +16,13 @@ const otherAccount = (t, mine) =>
 
 const REASONS = ['Rude or insulting', 'Threats', 'Scam', 'Spam'];
 
-// Links in a message open with a tap: full ones (https://...) and bare ones like shopdesk.com.ng/bimpe.
-const LINK = /(https?:\/\/[^\s<]+|\b(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com\.ng|com|ng|net|org|io|co|app|shop|store)\b(?:\/[^\s<]*)?)/gi;
+const LINK =
+  /(https?:\/\/[^\s<]+|\b(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com\.ng|com|ng|net|org|io|co|app|shop|store)\b(?:\/[^\s<]*)?)/gi;
 function withLinks(text) {
   const out = [];
   let at = 0;
   String(text).replace(LINK, (m, _x, i) => {
-    const link = m.replace(/[.,!?;:)'"]+$/, ''); // a full stop after a link isn't part of it
+    const link = m.replace(/[.,!?;:)'"]+$/, '');
     out.push(text.slice(at, i));
     out.push(
       <a
@@ -48,7 +43,6 @@ function withLinks(text) {
   return out;
 }
 
-// Tap a message from the other side to report it.
 function ReportMessage({ id, onClose }) {
   const [out, setOut] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,29 +79,17 @@ function ReportMessage({ id, onClose }) {
   );
 }
 
-// The messages themselves. me: 'shop' | 'customer' | 'admin' (admin sees both sides, named, and flags).
-export function ChatView({
-  messages,
-  me,
-  names = {},
-  warnPay = false,
-  payAccount = '',
-  listRef,
-  canReport = false,
-}) {
+export function ChatView({ messages, me, names = {}, warnPay = false, payAccount = '', listRef, canReport = false }) {
   const [menu, setMenu] = useState(null);
   const [reporting, setReporting] = useState(null);
   const [copied, setCopied] = useState(null);
   if (!messages.length) return <p className="sub chat-empty">No messages yet.</p>;
-  // "Today", "Yesterday" or "Wed 12 Nov" above each day's messages; a reply straight after one from the same side sits closer
   const dayOfMsg = (m) => (m.pending ? 'today' : dayWord(m.created_at));
   return (
     <div className="chat-list" ref={listRef}>
       {messages.map((m, i) => {
-        // ShopDesk's own messages (while it decides a problem): Admin sees them as its own
         const desk = m.sender === 'shopdesk';
         const mine = m.sender === me || (me === 'admin' && desk);
-        // tap a message: Copy, and Report for the other side's messages (not ShopDesk's)
         const reportable = canReport && !mine && !desk && !m.pending && me !== 'admin';
         const tappable = !m.pending && (reportable || !!m.body);
         const prev = messages[i - 1];
@@ -117,9 +99,7 @@ export function ChatView({
         const last = !next || next.sender !== m.sender || dayOfMsg(next) !== day;
         return (
           <React.Fragment key={m.id}>
-            {newDay && (
-              <span className="chat-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
-            )}
+            {newDay && <span className="chat-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>}
             <div
               className={
                 'msg ' +
@@ -147,9 +127,7 @@ export function ChatView({
               {warnPay && !mine && !desk && otherAccount(m.body, payAccount) && (
                 <span className="msg-warn">Only pay to the account on your order.</span>
               )}
-              {me === 'admin' && m.flag === 'other_account' && (
-                <span className="msg-warn">Another account number</span>
-              )}
+              {me === 'admin' && m.flag === 'other_account' && <span className="msg-warn">Another account number</span>}
             </div>
             {tappable && menu === m.id && reporting !== m.id && (
               <div className={'msg-acts' + (mine ? ' mine' : '')}>
@@ -240,7 +218,6 @@ export function Chat({ orderId, me, open, onSeen, autoFocus = false, payAccount 
       supabase.removeChannel(ch);
     };
   }, [orderId, load, add]);
-  // Seen: clear the unread dot, and keep the newest message in view.
   const count = msgs ? msgs.length : 0;
   useEffect(() => {
     if (!count) return;

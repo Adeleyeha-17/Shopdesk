@@ -1,12 +1,7 @@
-// Sign in with email: we email a 6-digit code, the person types it in. No passwords.
-// Used by customers (shop page, My orders), vendors (the main page) and you (/admin).
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
 
-// Email sign-in in two steps. We email a code and a link. Typing the code works wherever the email was opened
-// (phone, laptop, Gmail app); the link only signs in the browser it opens in.
-// owner: true means no new accounts are made here (the /admin page).
 export function SignIn({ title, note, path = '/', owner = false, footer = null, compact = false }) {
   const box = compact ? 'stack-sm' : 'center';
   const [email, setEmail] = useState('');
@@ -21,7 +16,6 @@ export function SignIn({ title, note, path = '/', owner = false, footer = null, 
     return () => clearTimeout(t);
   }, [wait]);
   const em = email.trim().toLowerCase();
-  // the browser tab reads "Sign in · ShopDesk" while the full sign-in page is showing
   useEffect(() => {
     if (compact) return undefined;
     const before = document.title;
@@ -76,7 +70,6 @@ export function SignIn({ title, note, path = '/', owner = false, footer = null, 
           ? 'Wrong or expired code. Use the newest email.'
           : mailErr(error),
       );
-    // When it works, the page that showed this form sees the new session and moves on.
   }
 
   if (step === 'code') {
@@ -168,5 +161,4 @@ export function SignIn({ title, note, path = '/', owner = false, footer = null, 
   );
 }
 
-// Sign-in problems (wrong code, too many codes, no connection) all have their own message in errors.js.
 const mailErr = (e) => errText(e);

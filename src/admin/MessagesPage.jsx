@@ -1,5 +1,3 @@
-// Admin > Messages: every shop's chat with ShopDesk, the newest first. Unread means the shop wrote and you haven't
-// opened it. Start a chat with any shop from its page (Message).
 import React from 'react';
 import { atText } from '../lib/dates.js';
 

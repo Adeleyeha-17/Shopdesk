@@ -1,5 +1,3 @@
-// The areas a customer picks from at checkout, so shops can see where their deliveries go.
-// Lagos first (most shops are there), then other cities. "Somewhere else" lets them type their own.
 // prettier-ignore
 export const LAGOS = [
   'Abule Egba', 'Agege', 'Ajah', 'Alaba', 'Alimosho', 'Amuwo Odofin', 'Anthony', 'Apapa', 'Badagry', 'Banana Island',
@@ -17,7 +15,6 @@ export const CITIES = [
   'Port Harcourt', 'Uyo', 'Warri',
 ];
 
-// Other ways people write an area in an address
 const ALIASES = {
   'Victoria Island': ['vi', 'v.i', 'v/i'],
   'Ikeja GRA': ['gra ikeja'],
@@ -37,10 +34,7 @@ const ALIASES = {
   'Satellite Town': ['satellite'],
   'Amuwo Odofin': ['amuwo', 'festac 2nd gate'],
 };
-const NAMES = [...LAGOS, ...CITIES].flatMap((a) => [
-  [a.toLowerCase(), a],
-  ...(ALIASES[a] || []).map((x) => [x, a]),
-]);
+const NAMES = [...LAGOS, ...CITIES].flatMap((a) => [[a.toLowerCase(), a], ...(ALIASES[a] || []).map((x) => [x, a])]);
 const clean = (s) =>
   ' ' +
   String(s || '')
@@ -49,8 +43,6 @@ const clean = (s) =>
     .replace(/\s+/g, ' ') +
   ' ';
 
-// The area named in an address ("4 Admiralty Way, Lekki Phase 1" -> "Lekki Phase 1"), or '' when there isn't one.
-// The longest name wins, so "Ikeja GRA" beats "Ikeja" and "Ibeju-Lekki" beats "Lekki".
 export function areaIn(address) {
   const text = clean(address);
   let best = null;
@@ -58,7 +50,7 @@ export function areaIn(address) {
     const at = text.indexOf(' ' + name);
     if (at < 0) continue;
     const after = text[at + name.length + 1];
-    if (after && /[a-z0-9]/.test(after)) continue; // part of a longer word
+    if (after && /[a-z0-9]/.test(after)) continue;
     if (!best || name.length > best.len) best = { len: name.length, area };
   }
   return best ? best.area : '';

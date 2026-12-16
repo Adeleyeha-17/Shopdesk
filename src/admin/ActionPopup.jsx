@@ -1,19 +1,15 @@
-// One pop-up for every admin action: approve, don't approve, suspend, close for good, reactivate, delete a shop,
-// support view, close a report, hide/show a product. Approving, not approving, suspending, closing and reopening also
-// tell the shop in its ShopDesk chat (the database sends that message).
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
 import { dayOf } from '../lib/dates.js';
 import { errText } from '../lib/helpers.js';
 
-// ---------- One pop-up for every action ----------
 export function ActionPopup({ m, close, after }) {
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState(null);
-  const [typed, setTyped] = useState(''); // deleting a shop: its link name, typed to confirm
+  const [typed, setTyped] = useState('');
   useEffect(() => {
     const f = (e) => {
       if (e.key === 'Escape') close();
@@ -88,7 +84,6 @@ export function ActionPopup({ m, close, after }) {
     else if (m.kind === 'delete') {
       r = await supabase.rpc('admin_delete_shop', { p_shop: s.id, p_confirm_slug: typed, p_note: n });
       if (!r.error) {
-        // the shop is gone; its copy and all its photos stay for Records
         setBusy(false);
         window.location.hash = 'shops';
         after(`${s.name} was deleted. Its copy is in Records.`);
@@ -102,8 +97,7 @@ export function ActionPopup({ m, close, after }) {
         p_hide: m.kind === 'hide',
         p_reason: n || null,
       });
-    else if (m.kind === 'support')
-      r = await supabase.rpc('admin_support_view', { p_shop: s.id, p_reason: n });
+    else if (m.kind === 'support') r = await supabase.rpc('admin_support_view', { p_shop: s.id, p_reason: n });
     setBusy(false);
     if (r.error) {
       setErr(errText(r.error));
@@ -179,22 +173,17 @@ export function ActionPopup({ m, close, after }) {
                   {m.kind === 'approve'
                     ? 'Note (optional)'
                     : m.kind === 'reject' || m.kind === 'hide'
-                        ? 'Reason (the shop sees this)'
-                        : 'Reason'}
+                      ? 'Reason (the shop sees this)'
+                      : 'Reason'}
                 </label>
-                <textarea
-                  id="mNote"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  autoFocus
-                />
+                <textarea id="mNote" value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
               </div>
             )}
             {m.kind === 'delete' && m.totals && m.totals.paid_open > 0 && (
               <p className="err">
-                {m.totals.paid_open} order{m.totals.paid_open === 1 ? ' has' : 's have'} been paid (in full or
-                in part) but not delivered. Those customers lose their order page. If there's a dispute, close
-                the shop for good instead, so the records stay.
+                {m.totals.paid_open} order{m.totals.paid_open === 1 ? ' has' : 's have'} been paid (in full or in part)
+                but not delivered. Those customers lose their order page. If there's a dispute, close the shop for good
+                instead, so the records stay.
               </p>
             )}
             {m.kind === 'delete' && (

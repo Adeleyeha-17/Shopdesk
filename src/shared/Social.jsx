@@ -1,4 +1,3 @@
-// ShopDesk on TikTok, X and Facebook: on the Help page and the Shop tab. (Instagram goes back in once the account is up.)
 import React from 'react';
 
 export const SOCIAL = [

@@ -1,5 +1,3 @@
-// The Stock tab: add products (one price, or sizes with their own prices), change anything about them any time,
-// add stock when it comes in, hide or show products, and delete the ones the shop no longer sells.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira, toInt } from '../lib/money.js';
@@ -8,7 +6,6 @@ import { errText } from '../lib/helpers.js';
 import { lowStock, onSale, optionWord, options, payPrice, priceFrom } from '../lib/products.js';
 import { ProductForm } from './ProductForm.jsx';
 
-// "₦8,000 ₦9,500" with the old price crossed out, or just the price
 function Price({ x }) {
   return (
     <>
@@ -23,7 +20,6 @@ function Price({ x }) {
   );
 }
 
-// "How many came in?" for a product, or for one of its sizes (picked first)
 function AddStock({ p, run, say }) {
   const list = options(p);
   const [qty, setQty] = useState('');
@@ -41,11 +37,7 @@ function AddStock({ p, run, say }) {
           { p_option: o.id, p_qty: n },
           (s) => `${n} × ${p.name} · ${o.name} added. ${s} in stock.`,
         )
-      : await run(
-          'add_stock',
-          { p_product: p.id, p_qty: n },
-          (s) => `${n} × ${p.name} added. ${s} in stock.`,
-        );
+      : await run('add_stock', { p_product: p.id, p_qty: n }, (s) => `${n} × ${p.name} added. ${s} in stock.`);
     if (ok) setQty('');
   }
   return (
@@ -74,10 +66,10 @@ function AddStock({ p, run, say }) {
 }
 
 export function StockTab({ shop, data, load, run, say }) {
-  const [editing, setEditing] = useState(null); // 'new', or the id of the product being changed
-  const [deleting, setDeleting] = useState(null); // the product whose "Delete for good?" is showing
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [find, setFind] = useState(''); // the search box above the products
+  const [find, setFind] = useState('');
   function saved(name, isNew) {
     setEditing(null);
     say(
@@ -87,7 +79,6 @@ export function StockTab({ shop, data, load, run, say }) {
     );
     load();
   }
-  // Deleting for good. Past orders keep the product's name, price, size and photo; the photo file goes once nothing uses it.
   async function remove(p) {
     setBusy(true);
     const { error } = await supabase.rpc('delete_product', { p_product: p.id });
@@ -109,7 +100,6 @@ export function StockTab({ shop, data, load, run, say }) {
       load();
     }
   }
-  // items in unpaid orders are held: by size when the line has one
   const held = {};
   data.orders
     .filter((o) => o.status === 'awaiting')
@@ -123,9 +113,7 @@ export function StockTab({ shop, data, load, run, say }) {
   const words = find.trim().toLowerCase();
   const shown = words
     ? data.products.filter(
-        (p) =>
-          p.name.toLowerCase().includes(words) ||
-          options(p).some((o) => o.name.toLowerCase().includes(words)),
+        (p) => p.name.toLowerCase().includes(words) || options(p).some((o) => o.name.toLowerCase().includes(words)),
       )
     : data.products;
   return (
@@ -168,25 +156,13 @@ export function StockTab({ shop, data, load, run, say }) {
       <div className="wide-grid stock-grid">
         {shown.map((p) => {
           if (editing === p.id)
-            return (
-              <ProductForm
-                key={p.id}
-                shop={shop}
-                product={p}
-                onDone={saved}
-                onCancel={() => setEditing(null)}
-              />
-            );
+            return <ProductForm key={p.id} shop={shop} product={p} onDone={saved} onCancel={() => setEditing(null)} />;
           const list = options(p);
           const isLow = list.length ? list.some((o) => o.stock <= p.low_at) : p.stock <= p.low_at;
           const from = priceFrom(p);
           const heldHere = list.length ? list.reduce((a, o) => a + (held[o.id] || 0), 0) : held[p.id] || 0;
           return (
-            <section
-              key={p.id}
-              className="card boxed"
-              style={p.active && !p.hidden_by_admin ? null : { opacity: 0.6 }}
-            >
+            <section key={p.id} className="card boxed" style={p.active && !p.hidden_by_admin ? null : { opacity: 0.6 }}>
               <div className="row">
                 <div className="row" style={{ justifyContent: 'flex-start', gap: 12 }}>
                   <img className="thumb" src={photoUrl(p.photo_path)} alt="" />
@@ -205,7 +181,7 @@ export function StockTab({ shop, data, load, run, say }) {
                         <Price x={p} />
                       )}
                       {' · '}warn at {p.low_at}
-                    {!list.length && heldHere ? ` · ${heldHere} held` : ''}
+                      {!list.length && heldHere ? ` · ${heldHere} held` : ''}
                       {p.active ? '' : ' · hidden'}
                     </div>
                   </div>
@@ -227,7 +203,7 @@ export function StockTab({ shop, data, load, run, say }) {
                   ))}
                 </ul>
               )}
-                {!list.length && (
+              {!list.length && (
                 <div className="stockbar">
                   <b
                     style={{

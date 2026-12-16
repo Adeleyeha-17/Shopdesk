@@ -1,5 +1,3 @@
-// Writing to a customer inside ShopDesk: a bottom sheet with the message already written, ready to change or send.
-// Used for "Remind" (sent in that order's chat) and "Message" (a note from the shop, on the customer's Shops tab).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { errText } from '../lib/helpers.js';
 

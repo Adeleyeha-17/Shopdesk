@@ -1,20 +1,12 @@
 -- 033: more ways to pay online. Monnify and Flutterwave beside Paystack: Admin picks which ones customers see, each shop
--- gets a payout account at each gateway (its own bank account, so its share goes straight to it, as with Paystack), and
--- each online payment records which gateway took it. Run after 032. Safe to run more than once.
 
--- ---------- more ways to pay online: Monnify and Flutterwave beside Paystack ----------
--- Which gateways customers can pick from (Admin switches them on once their keys are in). A test shop sees them all.
 alter table public.settings add column if not exists pay_gateways text[] not null default '{paystack}';
 alter table public.settings drop constraint if exists settings_pay_gateways_check;
 alter table public.settings add constraint settings_pay_gateways_check
   check (pay_gateways <@ array['paystack', 'monnify', 'flutterwave']::text[] and cardinality(pay_gateways) >= 1);
--- which gateway took each online payment
 alter table public.online_payments add column if not exists provider text not null default 'paystack';
 alter table public.online_payments drop constraint if exists online_payments_provider_check;
 alter table public.online_payments add constraint online_payments_provider_check check (provider in ('paystack', 'monnify', 'flutterwave'));
--- Each shop's payout account at Monnify and Flutterwave (its own bank account): the shop's share of every payment goes
--- straight there, like a Paystack subaccount (those stay on shops.paystack_subaccount). for_account: the bank and number it
--- was made for, so a new bank account gets a new one.
 create table if not exists public.shop_payouts (
   shop_id uuid not null references public.shops(id) on delete cascade,
   provider text not null check (provider in ('monnify', 'flutterwave')),
@@ -26,7 +18,6 @@ create table if not exists public.shop_payouts (
 alter table public.shop_payouts enable row level security;
 revoke all on public.shop_payouts from anon, authenticated;
 
--- The order page: can it be paid online (and the card fee the customer pays on top), and how its ShopDesk Delivery is going.
 create or replace function public.order_money(p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -35,9 +26,7 @@ language sql stable security definer set search_path = public as $$
     'fee', case when st.paystack_fee_by = 'customer' then public.online_fee(st.online_service_fee +
       o.items_total + case when o.delivery_paid_by = 'customer' then coalesce(o.delivery_fee, 0) else 0 end - o.amount_paid) else 0 end,
     'service', st.online_service_fee,
-    -- the gateways the customer can pick from
     'gateways', case when s.pay_test then array['paystack', 'monnify', 'flutterwave'] else st.pay_gateways end,
-    -- a ShopDesk Delivery order is paid online only; wait: the shop hasn't picked the courier yet
     'online_only', o.delivery_by = 'shopdesk',
     'wait', st.delivery_on and o.mode = 'delivery' and o.delivery_by <> 'shopdesk' and o.confirmed_at is null and o.status = 'awaiting',
     'delivery_by', o.delivery_by,
@@ -47,7 +36,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id cross join public.settings st where o.public_token = p_token and st.id = 1;
 $$;
 
--- The pay link page: the shop, the items and what's left to pay. No customer details.
 create or replace function public.get_pay_link(p_pay uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('code', public.order_code(s.order_prefix, o.id), 'status', o.status, 'mode', o.mode,
@@ -69,7 +57,6 @@ language sql stable security definer set search_path = public as $$
   from public.orders o join public.shops s on s.id = o.shop_id cross join public.settings st where o.pay_token = p_pay and st.id = 1;
 $$;
 
--- Checkout: can this shop be paid online, and what a customer paying online pays on top, so checkout shows one total.
 create or replace function public.checkout_pay(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -104,7 +91,6 @@ begin
   insert into public.audit_log (actor, action, detail) values (auth.uid(), 'settings', left(p::text, 300));
 end $$;
 
--- Admin > Payments & delivery.
 create or replace function public.admin_money() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin

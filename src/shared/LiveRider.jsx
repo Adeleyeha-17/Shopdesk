@@ -1,5 +1,3 @@
-// Where the shop's own rider is right now, while the order is on its way: for the customer (by order link) and the shop
-// (by order). The rider shares it from their own page (rider/RiderPage.jsx).
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { LiveMap, kmBetween } from './LiveMap.jsx';
@@ -34,7 +32,6 @@ export const agoText = (at) => {
 
 const farText = (km) => (km < 1 ? `${Math.max(50, Math.round((km * 1000) / 50) * 50)} m` : `${km.toFixed(1)} km`);
 
-// The customer's map: the rider, and the customer too if they tap "Show me".
 export function LiveRiderCard({ live, name }) {
   const [me, setMe] = useState(null);
   const [asking, setAsking] = useState(false);

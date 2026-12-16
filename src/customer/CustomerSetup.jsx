@@ -1,5 +1,3 @@
-// A new customer who joined from shopdesk.com.ng (not from a shop's link) sets up their account first:
-// name, phone and area. The area puts the shops near them first on Shops near you.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';

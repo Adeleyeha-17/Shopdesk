@@ -1,5 +1,3 @@
-// Shops tab > From shops you follow: news from the shops this customer follows or has ordered from ("Black Friday: 15%
-// off with code BF15."), newest first. Seeing it here reads the news alerts.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { photoUrl } from '../lib/photos.js';

@@ -1,7 +1,3 @@
-// "Get started" for a new shop: a small ring at the top of every tab that opens a checklist of four steps
-// (add 3 products, share your link, first order, first payment). Each step ticks itself off from what the shop does.
-// It goes away once all four are done, when the shop taps "Hide this", or two months after the shop was set up.
-// The checklist sheet is drawn on the page itself (a portal), so it sits above the tab bar.
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { copyText } from '../lib/helpers.js';
@@ -19,12 +15,9 @@ const read = (k) => {
 const write = (k) => {
   try {
     localStorage.setItem(k, '1');
-  } catch (e) {
-    /* private browsing */
-  }
+  } catch (e) {}
   window.dispatchEvent(new Event('shopdesk-started'));
 };
-// the shop copied or opened its order link (Shop tab, or here)
 export const markShared = (shopId) => write(SHARED(shopId));
 
 const TICK = <path d="M5 12.5l4.5 4.5L19 7.5" />;

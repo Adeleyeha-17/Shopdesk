@@ -1,35 +1,22 @@
-// Makes a real Excel file (.xlsx) right in the browser, with nothing extra to install.
-// An .xlsx file is a zip of a few small XML files; this builds them and zips them up.
-//
-//   downloadExcel('my-file.xlsx', [
-//     { name: 'Orders', columns: [{ header: 'Order', width: 10 }, { header: 'Amount', width: 14, money: true }],
-//       rows: [[12, 5000], [13, 7500]] },
-//   ]);
-//
-// A cell can be text, a number, or { value, money: true } for one naira cell in a column that isn't money.
-
 const esc = (s) =>
   String(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''); // characters Excel refuses
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 
-// A, B, ... Z, AA, AB ...
 function columnName(i) {
   let s = '';
   for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
   return s;
 }
 
-// Cell styles: 0 = normal, 1 = bold heading, 2 = naira amount
 function cellXml(ref, cell, moneyColumn) {
   const money = cell && typeof cell === 'object' ? cell.money : moneyColumn;
   const value = cell && typeof cell === 'object' ? cell.value : cell;
   if (value === null || value === undefined || value === '') return '';
-  if (typeof value === 'number' && isFinite(value))
-    return `<c r="${ref}"${money ? ' s="2"' : ''}><v>${value}</v></c>`;
+  if (typeof value === 'number' && isFinite(value)) return `<c r="${ref}"${money ? ' s="2"' : ''}><v>${value}</v></c>`;
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
 }
 
@@ -113,7 +100,6 @@ function workbookFiles(sheets) {
   return files;
 }
 
-// ---------- a tiny zip maker (files stored as they are, which Excel accepts) ----------
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -184,7 +170,6 @@ export function excelFile(sheets) {
   return zip(workbookFiles(sheets));
 }
 
-// Builds the file and saves it to the phone or laptop.
 export function downloadExcel(fileName, sheets) {
   const url = URL.createObjectURL(excelFile(sheets));
   const a = document.createElement('a');

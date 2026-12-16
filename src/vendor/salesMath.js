@@ -1,7 +1,3 @@
-// The numbers behind the vendor's Sales tab. ("Income" in this file means sales: money that reached the vendor
-// for their goods.)
-// Income is money that reached the vendor's account for the items they sold. Delivery fees are left out:
-// when the customer pays delivery, that part of each payment goes to the rider, so it isn't the vendor's income.
 import { DAY, startOfDay } from '../lib/dates.js';
 import { owes } from '../lib/money.js';
 
@@ -16,16 +12,13 @@ export const PERIODS = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-// The chart's slots for a period that starts at `start`: hours for Today, days for 7/30 days and a month,
-// months for a year. Each slot is [from, to] in milliseconds.
 function slotsFrom(key, start) {
   const s = new Date(start);
   const y = s.getFullYear(),
     m = s.getMonth(),
     d = s.getDate();
   const out = [];
-  if (key === 'today')
-    for (let h = 0; h < 24; h++) out.push([new Date(y, m, d, h), new Date(y, m, d, h + 1)]);
+  if (key === 'today') for (let h = 0; h < 24; h++) out.push([new Date(y, m, d, h), new Date(y, m, d, h + 1)]);
   if (key === '7d' || key === '30d') {
     const n = key === '7d' ? 7 : 30;
     for (let i = 0; i < n; i++) out.push([new Date(y, m, d + i), new Date(y, m, d + i + 1)]);
@@ -38,7 +31,6 @@ function slotsFrom(key, start) {
   return out.map(([a, b]) => [+a, +b]);
 }
 
-// The chosen period, the same stretch of time just before it (for "vs ..."), and the chart's slots.
 export function periodFor(key, now = Date.now()) {
   const n = new Date(now);
   const y = n.getFullYear(),
@@ -61,7 +53,7 @@ export function periodFor(key, now = Date.now()) {
     start = +new Date(y, m, 1);
     prevStart = +new Date(y, m - 1, 1);
     const sameTimeLastMonth = new Date(y, m - 1, d, n.getHours(), n.getMinutes());
-    prevEnd = Math.min(+sameTimeLastMonth, start); // a short last month ends at its last day
+    prevEnd = Math.min(+sameTimeLastMonth, start);
     compare = 'last month by this date';
   } else {
     start = +new Date(y, 0, 1);
@@ -69,7 +61,6 @@ export function periodFor(key, now = Date.now()) {
     prevEnd = +new Date(y - 1, m, d, n.getHours(), n.getMinutes());
     compare = 'last year by this date';
   }
-  // where the period finishes: end of today, the month or the year (7 and 30 days end now)
   const finish =
     key === 'today'
       ? +new Date(y, m, d + 1)
@@ -91,7 +82,6 @@ export function periodFor(key, now = Date.now()) {
   };
 }
 
-// Short label under a chart slot, and the longer one shown when it's tapped.
 export function slotLabel(key, from, i, count) {
   const t = new Date(from);
   if (key === 'today') {
@@ -120,12 +110,10 @@ export function slotTitle(key, from) {
   return t.toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-// What the customer has to pay for an order in total, and how much of that is the rider's delivery fee.
 function riderFee(o) {
   return o && o.delivery_paid_by === 'customer' ? o.delivery_fee || 0 : 0;
 }
 
-// Splits one payment into the vendor's income and the rider's delivery money, in proportion to the order.
 export function splitPayment(amount, order) {
   const fee = riderFee(order);
   if (!order || !fee) return { income: amount, delivery: 0 };
@@ -133,7 +121,6 @@ export function splitPayment(amount, order) {
   return { income, delivery: amount - income };
 }
 
-// The income part of what a customer still owes (without the rider's fee).
 export function owedIncome(o) {
   const due = owes(o);
   const fee = riderFee(o);
@@ -153,16 +140,11 @@ const median = (list) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-// The change from the period before, as a whole percent. null when there's nothing to compare with.
 export function change(now, before) {
   if (!before) return now ? null : 0;
   return Math.round(((now - before) / before) * 100);
 }
 
-// Every number on the Sales tab for one period.
-//   orders:   orders created, paid or finished since the previous period started (with their order_items)
-//   payments: payments since the previous period started (each with its order: items_total, delivery fee, who pays it)
-//   openOrders: the vendor's current orders, for "owed to you now"
 export function salesStats({ orders, payments, openOrders, period }) {
   const { key, start, end, finish, prevStart, prevEnd, slots, prevSlots } = period;
   const P = payments.map((p) => ({ ...p, ...splitPayment(p.amount, p.orders) }));
@@ -179,7 +161,6 @@ export function salesStats({ orders, payments, openOrders, period }) {
   const itemsSold = (list) => sum(list, (o) => sum(o.order_items || [], (i) => i.qty));
   const people = (list) => new Set(list.map(customerKey)).size;
 
-  // income per chart slot, now and in the period before
   const bySlot = (list, ss) =>
     ss.map(([a, b]) =>
       sum(
@@ -190,10 +171,9 @@ export function salesStats({ orders, payments, openOrders, period }) {
         (p) => p.income,
       ),
     );
-  const slotIncome = bySlot(curPay, slots).map((v, i) => (slots[i][0] > end ? null : v)); // future slots stay empty
+  const slotIncome = bySlot(curPay, slots).map((v, i) => (slots[i][0] > end ? null : v));
   const prevSlotIncome = bySlot(prevPay, prevSlots);
 
-  // best sellers: what the items of fully paid orders sold for
   const sold = {};
   cur.paid.forEach((o) =>
     (o.order_items || []).forEach((i) => {
@@ -205,7 +185,6 @@ export function salesStats({ orders, payments, openOrders, period }) {
   const allSold = Object.values(sold).sort((a, b) => b.income - a.income || b.qty - a.qty);
   const best = allSold.slice(0, 5);
 
-  // when customers order: by day of the week (Mon first) and by hour
   const weekdays = Array(7).fill(0),
     hours = Array(24).fill(0);
   cur.placed.forEach((o) => {
@@ -224,7 +203,6 @@ export function salesStats({ orders, payments, openOrders, period }) {
   }
   const topDay = weekdays.indexOf(Math.max(...weekdays));
 
-  // customers: who spent most, and who ordered more than once
   const spend = {};
   cur.placed.forEach((o) => {
     const k = customerKey(o);
@@ -241,15 +219,10 @@ export function salesStats({ orders, payments, openOrders, period }) {
     .sort((a, b) => b.spent - a.spent)
     .slice(0, 3);
 
-  // deliveries: kept on time, and how long customers take to pay
-  const delivered = orders.filter(
-    (o) => o.status === 'delivered' && o.deliver_by && within(o.done_at, start, end),
-  );
+  const delivered = orders.filter((o) => o.status === 'delivered' && o.deliver_by && within(o.done_at, start, end));
   const onTime = delivered.filter((o) => +new Date(o.done_at) <= +new Date(o.deliver_by) + 5 * 60e3).length;
   const payWait = median(
-    cur.paid
-      .filter((o) => o.paid_at && o.created_at)
-      .map((o) => +new Date(o.paid_at) - +new Date(o.created_at)),
+    cur.paid.filter((o) => o.paid_at && o.created_at).map((o) => +new Date(o.paid_at) - +new Date(o.created_at)),
   );
 
   const cancelled = orders.filter((o) => o.status === 'cancelled' && within(o.created_at, start, end));
@@ -260,17 +233,13 @@ export function salesStats({ orders, payments, openOrders, period }) {
 
   const income = sum(curPay, (p) => p.income);
 
-  // income a day on average, and where this month or year is heading at this pace
   const daysSoFar = Math.max(1, (end - start) / DAY);
   const perDay = key === 'today' ? null : Math.round(income / Math.ceil(daysSoFar - 1e-9));
   const enoughToGuess = (key === 'month' && daysSoFar >= 3) || (key === 'year' && daysSoFar >= 14);
-  const onTrack =
-    enoughToGuess && income > 0 ? Math.round((income / (end - start)) * (finish - start)) : null;
+  const onTrack = enoughToGuess && income > 0 ? Math.round((income / (end - start)) * (finish - start)) : null;
 
-  // of the orders placed in the period (not cancelled), how many have been paid in full
   const paidOfPlaced = cur.placed.filter((o) => ['paid', 'out', 'delivered'].includes(o.status)).length;
 
-  // running total of income through the period, now and before
   const running = (list) => {
     let total = 0;
     return list.map((v) => (v == null ? null : (total += v)));
@@ -305,7 +274,7 @@ export function salesStats({ orders, payments, openOrders, period }) {
     biggest,
     best,
     allSold,
-    periodOrders: orders.filter((o) => within(o.created_at, start, end)), // every order placed, cancelled ones too
+    periodOrders: orders.filter((o) => within(o.created_at, start, end)),
     weekdays,
     hours,
     busiest: busiestHourCount ? { day: WEEKDAYS[topDay], fromHour: busiestHour } : null,
@@ -321,7 +290,6 @@ export function salesStats({ orders, payments, openOrders, period }) {
   };
 }
 
-// "about 2 hours", "about 25 minutes", "about 3 days"
 export function waitText(ms) {
   const min = Math.max(1, Math.round(ms / 60e3));
   if (min < 60) return `about ${min} minute${min === 1 ? '' : 's'}`;
@@ -330,7 +298,6 @@ export function waitText(ms) {
   return `about ${Math.round(h / 24)} days`;
 }
 
-// "6pm to 9pm"
 export function hourRange(h) {
   const f = (x) => {
     x = ((x % 24) + 24) % 24;
@@ -339,14 +306,12 @@ export function hourRange(h) {
   return `${f(h)} to ${f(h + 3)}`;
 }
 
-// ₦1.2m, ₦45k, ₦2.5k, ₦900: short money for chart labels
 export function shortNaira(v) {
   if (v >= 1e6) return '₦' + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'm';
   if (v >= 1e3) return '₦' + (v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
   return '₦' + Math.round(v);
 }
 
-// The top of a chart: the highest value rounded up to a clean number (6,500 -> 8,000), so the labels are round.
 export function niceTop(v) {
   if (v <= 0) return 1;
   const step = 10 ** Math.floor(Math.log10(v));

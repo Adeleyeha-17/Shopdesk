@@ -1,8 +1,3 @@
-// The Excel sales report: the Full report as a workbook that keeps working after it's downloaded.
-// The yellow box on Summary picks the period (any month, this year, last year, your own dates...), and Summary plus
-// the sheets marked ⟳ work themselves out again with formulas. Orders, Items, Payments and Money out hold every row
-// from 1 January last year, so any period can be picked. Each formula is saved with its answer for the period
-// that was on screen, so the file shows the same numbers as the app the moment it opens.
 import { naira, toPay } from '../lib/money.js';
 import { orderCode } from '../lib/helpers.js';
 import { downloadXlsx, excelDate, quoteSheet, col } from '../lib/xlsx.js';
@@ -33,7 +28,6 @@ const label = {
   custom: 'Your own dates',
 };
 
-// The choices in the Period box, each with its dates and the dates it's compared with.
 function periodChoices(since, now) {
   const out = [];
   for (const k of ['today', '7d', '30d', 'month', 'year']) {
@@ -64,11 +58,9 @@ function periodChoices(since, now) {
   return out;
 }
 
-// A data sheet: title, a note, a "total of rows showing" line, the column headings, then the rows as a table with
-// filter buttons. columns: [{ h, w, s, total: 'sum' | 'count', hide }]
 function dataSheet({ name, table, title, note, columns, rows, freezeCols = 1, charts, rules, tab }) {
   const n = Math.max(1, rows.length);
-  const last = 4 + n; // last data row, counted from 1
+  const last = 4 + n;
   const total = columns.map((c, i) => {
     if (i === 0) return { v: 'Total', s: 'totalText' };
     if (!c.total) return { v: '', s: 'totalBlank' };
@@ -121,7 +113,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
   const oN = 4 + Math.max(1, orders.length);
   const O = (L) => `Orders!$${L}$5:$${L}$${oN}`;
 
-  // ---------- Orders: every order from 1 January last year ----------
   const ordersSheet = dataSheet({
     name: 'Orders',
     table: 'OrdersTable',
@@ -173,7 +164,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     ]),
   });
 
-  // ---------- Items: every line of every order ----------
   const lines = [];
   orders.forEach((o) =>
     (o.order_items || []).forEach((i) =>
@@ -214,7 +204,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     rules: [{ ref: `G5:G${iN}`, when: '$G5>0', style: 'good' }],
   });
 
-  // ---------- Payments ----------
   const pays = raw.payments.slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const pN = 4 + Math.max(1, pays.length);
   const Pm = (L) => `Payments!$${L}$5:$${L}$${pN}`;
@@ -248,7 +237,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     }),
   });
 
-  // ---------- Money out ----------
   const outs = raw.moneyOut.slice().sort((a, b) => (a.spent_on < b.spent_on ? -1 : 1));
   const mN = 4 + Math.max(1, outs.length);
   const M = (L) => `${quoteSheet('Money out')}!$${L}$5:$${L}$${mN}`;
@@ -266,7 +254,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     rows: outs.map((x) => [X(x.spent_on + 'T00:00:00'), outKind(x.kind), x.note || '', x.amount]),
   });
 
-  // ---------- Buying (only when the shop bought from other ShopDesk shops in this period) ----------
   const buys = (r.buying && r.buying.shops) || [];
   const buyingSheet = buys.length
     ? dataSheet({
@@ -286,7 +273,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
   const inP = (range) => `${range},">="&PeriodStart,${range},"<="&PeriodEnd`;
   const inPrev = (range) => `${range},">="&PrevStart,${range},"<="&PrevEnd`;
 
-  // ---------- Products ⟳ ----------
   const prodRows = r.products;
   const prN = 4 + Math.max(1, prodRows.length);
   const productsSheet = dataSheet({
@@ -335,7 +321,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     ],
   });
 
-  // ---------- Customers ⟳ ----------
   const custRows = r.customers;
   const cN = 4 + Math.max(1, custRows.length);
   const customersSheet = dataSheet({
@@ -378,7 +363,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     rules: [{ ref: `E5:E${cN}`, bar: '93C5FD' }],
   });
 
-  // ---------- Sources ⟳, Areas ⟳, Riders ⟳ ----------
   const srcNames = Object.values(SOURCES);
   const srcN = 4 + srcNames.length;
   const sourcesSheet = dataSheet({
@@ -414,13 +398,13 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
       },
     ],
   });
-  const areaNames = [
-    ...new Set(orders.filter((o) => o.mode === 'delivery').map((o) => o.area || 'Not given')),
-  ].sort((a, b) => {
-    const x = (r.areas.find((y) => y.name === a) || { sales: 0 }).sales,
-      y = (r.areas.find((z) => z.name === b) || { sales: 0 }).sales;
-    return y - x || a.localeCompare(b);
-  });
+  const areaNames = [...new Set(orders.filter((o) => o.mode === 'delivery').map((o) => o.area || 'Not given'))].sort(
+    (a, b) => {
+      const x = (r.areas.find((y) => y.name === a) || { sales: 0 }).sales,
+        y = (r.areas.find((z) => z.name === b) || { sales: 0 }).sales;
+      return y - x || a.localeCompare(b);
+    },
+  );
   const aN = 4 + Math.max(1, areaNames.length);
   const areasSheet = dataSheet({
     name: 'Areas',
@@ -474,8 +458,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     }),
   });
 
-  // ---------- Daily (the period on screen) and Monthly ----------
-  // money out and "left" only appear for shops that note their spending (see report.js: hasOut)
   const hasOut = m.hasOut;
   const dN = 4 + Math.max(1, r.cashBook.length);
   const many = r.cashBook.length > 45;
@@ -578,7 +560,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     rules: [{ ref: `C5:C${moN}`, bar: '93C5FD' }],
   });
 
-  // ---------- When people order (the period on screen) ----------
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const hourName = (h) => (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? 'am' : 'pm');
   const heatSheet = {
@@ -609,7 +590,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     rules: [{ ref: 'B5:Y11', scale: ['FFFFFF', '1D4ED8'] }],
   };
 
-  // ---------- Lists (hidden): the choices in the Period box ----------
   const choices = periodChoices(r.months.length ? r.months[0].start : raw.since, now);
   const lN = 1 + choices.length;
   const lists = {
@@ -625,14 +605,11 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     ],
   };
 
-  // ---------- Summary ----------
-  // a whole month (a monthly report) is picked by its name in the Period box, e.g. "October 2026"
   const chosen = period.fullMonth
     ? new Date(period.start).toLocaleDateString('en-NG', { month: 'long', year: 'numeric' })
     : label[period.key] || 'Your own dates';
   const customFrom = period.key === 'custom' ? X(period.start) : X(periodFor('7d', now).start);
-  const customTo =
-    period.key === 'custom' ? Math.floor(X(Math.min(period.finish - 1, now))) : Math.floor(X(now));
+  const customTo = period.key === 'custom' ? Math.floor(X(Math.min(period.finish - 1, now))) : Math.floor(X(now));
   const LIST = `Lists!$A$2:$E$${lN}`;
   const pick = (k, fallback) => `IF($B$4="Your own dates",${fallback},VLOOKUP($B$4,${LIST},${k},FALSE))`;
   const n = new Date(now);
@@ -687,12 +664,7 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
       customersF('PrevStart', 'PrevEnd'),
       'int',
     ),
-    kpi(
-      'Orders placed (value)',
-      m.orderValue,
-      null,
-      `SUMIFS(${O('I')},${inP(O('B'))},${O('N')},"<>Cancelled")`,
-    ),
+    kpi('Orders placed (value)', m.orderValue, null, `SUMIFS(${O('I')},${inP(O('B'))},${O('N')},"<>Cancelled")`),
     kpi('   Paid', m.paidOnThese, null, 'B15-B17'),
     kpi('   Not paid yet', m.owedOnThese, null, `SUMIFS(${O('M')},${inP(O('B'))},${O('N')},"<>Cancelled")`),
     ...(hasOut
@@ -709,12 +681,7 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
       : []),
     kpi('Delivery money for riders (not yours)', m.delivery, null, `SUMIFS(${Pm('F')},${inP(Pm('A'))})`),
     kpi('Discounts given on sale items', m.discounts, null, `SUMIFS(${I('G')},${inP(I('I'))},${I('J')},1)`),
-    kpi(
-      'Cancelled orders (value)',
-      m.cancelledValue,
-      null,
-      `SUMIFS(${O('I')},${inP(O('B'))},${O('N')},"Cancelled")`,
-    ),
+    kpi('Cancelled orders (value)', m.cancelledValue, null, `SUMIFS(${O('I')},${inP(O('B'))},${O('N')},"Cancelled")`),
   ].map((row, k) => {
     const rr = 10 + k;
     const before = row[2].v;
@@ -728,7 +695,7 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
     return row;
   });
   measures[hasOut ? 9 : 0][1].s = 'moneyBig';
-  const G = 12 + measures.length; // the goal's row; "in so far" is under it, then done, pace and needed
+  const G = 12 + measures.length;
 
   const top = (sheet, keyCol, rankCol, cols, nLast, kk) =>
     cols.map((c) => ({
@@ -737,7 +704,7 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
   const topProducts = r.products.filter((p) => p.sales > 0).slice(0, 5);
   const topCustomers = r.customers.filter((c) => c.periodSpent > 0).slice(0, 5);
 
-  const side = []; // rows from 9 on, columns F to H
+  const side = [];
   side.push([
     { v: 'Top products', s: 'headL' },
     { v: 'Sold', s: 'head' },
@@ -899,7 +866,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
       },
     ],
   ];
-  // the side tables sit in columns F to H from row 9
   side.forEach((cells, k) => {
     const row = (summaryRows[8 + k] = summaryRows[8 + k] || []);
     while (row.length < 5) row.push(null);
@@ -976,7 +942,6 @@ export function salesWorkbook(r, shop, raw, now = Date.now()) {
 
 export async function downloadSalesReport(r, shop, say, raw) {
   try {
-    // "now" is the moment the numbers on screen were worked out, so the file and the app say the same thing
     const book = salesWorkbook(r, shop, raw || r.raw, r.period.key === 'custom' ? Date.now() : r.period.end);
     const d = new Date();
     const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

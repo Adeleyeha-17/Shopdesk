@@ -1,20 +1,12 @@
 -- 048: flags and send-it-back returns. A complaint ShopDesk decides against a shop is a flag (1: warning, 2: final warning,
--- 3 in 90 days: the shop's page closes until ShopDesk reviews it). For a damaged or wrong item the shop can ask for it back
--- before refunding (the shop pays the pickup); not collected in 3 days, the customer is refunded and the shop is flagged.
--- Shops accept the updated shop rules before adding products. A customer with 3 complaints decided against them in 90 days
--- is blocked. Run after 047.
 
--- Send it back: for a damaged or wrong item the shop can ask for it back before refunding. The shop pays the pickup.
 alter table public.problems drop constraint if exists problems_reply_check;
 alter table public.problems add constraint problems_reply_check check (reply in ('refund', 'resend', 'explain', 'return'));
 alter table public.problems drop constraint if exists problems_escalated_by_check;
 alter table public.problems add constraint problems_escalated_by_check check (escalated_by in ('customer', 'no_reply', 'shop'));
 alter table public.problems add column if not exists return_got_at timestamptz;
--- The shop rules a shop has accepted (2: no damaged, fake or used items sold as new). New shops accept them at sign-up.
 alter table public.shops add column if not exists rules_v int not null default 0;
 alter table public.shops alter column rules_v set default 2;
--- Flags: one for every complaint ShopDesk decides against a shop, and for a return it didn't collect in 3 days.
--- 3 in 90 days close the shop's page until you review it.
 create table if not exists public.shop_flags (
   id bigint generated always as identity primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -34,7 +26,6 @@ begin
   if pr.reply is not null or pr.status not in ('open', 'with_shopdesk') then raise exception 'You''ve already answered.'; end if;
   if p_reply is null or p_reply not in ('refund', 'resend', 'explain', 'return') then raise exception 'Choose how you''ll sort it.'; end if;
   if p_reply = 'explain' and char_length(trim(coalesce(p_note, ''))) < 10 then raise exception 'Say what happened.'; end if;
-  -- asking for it back: only for a damaged or wrong item, and only while the shop still has 48 hours to answer
   if p_reply = 'return' and pr.kind not in ('damaged', 'wrong_item') then raise exception 'You can ask for it back only for a damaged or wrong item.'; end if;
   if p_reply = 'return' and (pr.status = 'with_shopdesk' or pr.created_at < now() - interval '48 hours') then raise exception 'It''s with ShopDesk now. Refund, send it again or explain.'; end if;
   if p_reply in ('refund', 'return') then
@@ -83,7 +74,6 @@ begin
   c := public.order_code(s.order_prefix, v.id);
   su := '/?order=' || v.id || '#orders';
   st := public.problem_status(pr);
-  -- a refund you ordered: the customer confirms it arrived (the shop's page takes orders again), or says it didn't (you look)
   if p_action = 'refund_received' and pr.owed_amount is not null and pr.owed_paid_at is null then
     update public.problems set owed_paid_at = now(), owed_cleared_by = 'customer', refund_received_at = coalesce(refund_received_at, now()) where id = pr.id;
     perform public.notify(s.owner_id, v.id, 'refund_ok', 'Refund confirmed · ' || c, v.customer_name || ' got the ' || public.naira(pr.owed_amount) || ' refund.', su);
@@ -103,7 +93,6 @@ begin
     update public.problems set status = 'sorted', closed_at = now() where id = pr.id;
     perform public.notify(s.owner_id, v.id, 'problem_sorted', 'Sorted · ' || c, v.customer_name || ' says it''s sorted.', su);
   elsif p_action = 'keep_item' then
-    -- the shop asked for it back; the customer keeps it instead, so there's no refund
     if pr.reply is distinct from 'return' or pr.return_got_at is not null then raise exception 'The shop hasn''t asked for it back.'; end if;
     update public.problems set status = 'sorted', closed_at = now() where id = pr.id;
     perform public.notify(s.owner_id, v.id, 'problem_sorted', 'Sorted · ' || c, v.customer_name || ' is keeping it. No refund.', su);
@@ -164,8 +153,6 @@ begin
          when v_auto then 'ShopDesk refunded the customer ' || public.naira(p_owed) || '. It comes off your next online sales.'
          when p_owed is not null then 'Refund ' || public.naira(p_owed) || ' by ' || public.lagos_time(due) || ' or your page pauses.'
          else 'The customer was right.' end, '/?order=' || v.id || '#orders');
-  -- strict on both sides: a complaint decided against the shop is a flag; a customer with 3 complaints decided against
-  -- them in 90 days is blocked
   if p_decision = 'customer' then
     perform public.add_shop_flag(s.id, pr.id, public.kind_text(pr.kind) || ' · ' || c);
   elsif pr.customer_id is not null and not public.is_blocked(pr.customer_id)
@@ -196,7 +183,6 @@ begin
     if r.since < now() - interval '7 days' then
       perform public.restock(array[r.id]);
       update public.orders set status = 'cancelled', done_at = now(), cancel_reason = 'not_sent' where id = r.id;
-      -- delivery money already spent on a courier that brought it back doesn't go back
       v_back := public.refund_online(r.id, greatest(public.order_refund_room(r.id) - r.spent, 0), 'not sent in 7 days');
       perform public.notify(r.owner_id, r.id, 'cancelled', r.code || ' cancelled', 'Not sent within 7 days. ' || public.naira(v_back)
         || ' went back to the customer and comes off your next online sales.', '/?order=' || r.id || '#orders');
@@ -222,7 +208,6 @@ begin
     update public.shipments set stall_warned_at = now() where order_id = r.order_id;
     n := n + 1;
   end loop;
-  -- a shop that owes and has had nothing taken off its sales for 14 days: reminded (and the admin told), then every 7 days
   for r in
     select s.id, s.owner_id, s.name, public.shop_debt_left(s.id) as owed
     from public.shops s
@@ -241,9 +226,6 @@ begin
   return n;
 end $$;
 
--- ---------- flags, returns and the shop rules ----------
--- A flag for the shop: ShopDesk decided a complaint against it, or it didn't collect a return in time. The shop hears it in
--- its ShopDesk chat. 3 flags in 90 days close its page (status suspended) until you review it; you're told.
 create or replace function public.add_shop_flag(p_shop uuid, p_problem bigint, p_reason text) returns int
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; n int;
@@ -268,7 +250,6 @@ begin
 end $$;
 revoke all on function public.add_shop_flag(uuid, bigint, text) from public, anon, authenticated;
 
--- The shop: its flags in the last 90 days, and whether it has accepted the current shop rules.
 create or replace function public.my_shop_flags() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('rules_ok', s.rules_v >= 2, 'flags', coalesce((select jsonb_agg(jsonb_build_object('reason', f.reason, 'at', f.created_at) order by f.created_at desc)
@@ -277,7 +258,6 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.my_shop_flags() to authenticated;
 
--- The shop accepts the current shop rules (shops that opened before them must, before adding products).
 create or replace function public.accept_shop_rules() returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -286,7 +266,6 @@ begin
 end $$;
 grant execute on function public.accept_shop_rules() to authenticated;
 
--- No new products until the shop has accepted the current rules.
 create or replace function public.products_rules_check() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -298,8 +277,6 @@ end $$;
 drop trigger if exists products_rules on public.products;
 create trigger products_rules before insert on public.products for each row execute function public.products_rules_check();
 
--- The refund once an item comes back (or wasn't collected in time): paid online, ShopDesk sends it now and it comes off the
--- shop's next online sales; paid to the shop's account, the shop has 48 hours to send it, like a refund you order.
 create or replace function public.return_refund(p_problem bigint, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 declare pr public.problems; v public.orders; v_room int; v_sent int;
@@ -317,7 +294,6 @@ begin
 end $$;
 revoke all on function public.return_refund(bigint, text) from public, anon, authenticated;
 
--- The shop got the item back: the customer is refunded.
 create or replace function public.return_got(p_order bigint) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); pr public.problems; s public.shops; online boolean;
@@ -334,7 +310,6 @@ begin
 end $$;
 grant execute on function public.return_got(bigint) to authenticated;
 
--- The customer won't give it back: ShopDesk decides.
 create or replace function public.return_stuck(p_order bigint) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.owned_order(p_order); pr public.problems; s public.shops; c text;
@@ -349,7 +324,6 @@ begin
 end $$;
 grant execute on function public.return_stuck(bigint) to authenticated;
 
--- Returns not collected within 3 days: the customer is refunded anyway and the shop gets a flag. Run by money_tidy().
 create or replace function public.returns_tidy() returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0;

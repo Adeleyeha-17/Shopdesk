@@ -1,4 +1,3 @@
-// Email backup on or off: one email with what you missed, when you haven't opened ShopDesk for 10 minutes.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';

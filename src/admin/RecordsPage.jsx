@@ -1,5 +1,3 @@
-// Records: nothing that leaves a shop's or customer's screen is lost. Find any order by its code (with its problem,
-// refund receipt, reports and chat), and open the private copy of any shop that was deleted. Every look goes in the Log.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -156,7 +154,6 @@ function Found({ f, say, reload }) {
   );
 }
 
-// One deleted shop: download its copy (orders as a spreadsheet, or everything) after giving a reason.
 function Archive({ a }) {
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState('');
@@ -186,9 +183,7 @@ function Archive({ a }) {
       ];
       downloadCsv(rows, name + '.csv');
     } else {
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-      );
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = name + '.json';
@@ -224,11 +219,7 @@ function Archive({ a }) {
             <button className="btn small" disabled={busy || why.trim().length < 5} onClick={() => get('csv')}>
               Orders and chats (spreadsheet)
             </button>
-            <button
-              className="btn small ghost"
-              disabled={busy || why.trim().length < 5}
-              onClick={() => get('json')}
-            >
+            <button className="btn small ghost" disabled={busy || why.trim().length < 5} onClick={() => get('json')}>
               Everything (file)
             </button>
           </div>

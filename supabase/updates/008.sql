@@ -1,16 +1,8 @@
 -- ShopDesk update 008: sizes, sale prices, editing products, and "Use my current location" at checkout.
---   A product can have one list of choices (Size, Colour, Pack...), each with its own price, sale price and stock.
---   Shops can change a product's name, photo, prices, choices and stock at any time; orders already placed keep their prices.
---   Customers can share a map pin instead of typing an address; it is removed with the address after 180 days.
--- Safe to run more than once. Run in Supabase: SQL Editor -> New query -> paste -> Run.
 
--- Sale prices: what the customer pays instead of the price, until the shop takes it off.
 alter table public.products add column if not exists sale_price integer;
 alter table public.products drop constraint if exists products_sale_price_check;
 alter table public.products add constraint products_sale_price_check check (sale_price is null or (sale_price > 0 and sale_price < price));
--- Choices: a product can come in sizes (or colours, packs...), one list per product, each with its own price, sale price and
--- stock. What the list is called ("Size") is the product's option_label. A product with choices takes its price (the lowest)
--- and its stock (all of them added up) from them; see product_options_sync.
 alter table public.products add column if not exists option_label text not null default '' check (char_length(option_label) <= 20);
 create table if not exists public.product_options (
   id uuid primary key default gen_random_uuid(),
@@ -24,21 +16,17 @@ create table if not exists public.product_options (
   created_at timestamptz not null default now()
 );
 create index if not exists product_options_product on public.product_options (product_id, sort_order);
--- Each order line keeps the choice it was for (the line's name says it too: "Sweet Obsession · 50ml").
 alter table public.order_items add column if not exists option_id uuid references public.product_options(id) on delete set null;
 alter table public.order_items add column if not exists option_name text not null default '' check (char_length(option_name) <= 30);
--- The customer's map pin, when they tap "Use my current location". It goes with the address after 180 days.
 alter table public.orders add column if not exists delivery_lat double precision check (delivery_lat between -90 and 90);
 alter table public.orders add column if not exists delivery_lng double precision check (delivery_lng between -180 and 180);
 
 alter table public.product_options enable row level security;
 
--- A shop reads its products' choices. They're only changed through save_product, add_option_stock and orders.
 drop policy if exists product_options_owner_read on public.product_options;
 create policy product_options_owner_read on public.product_options for select to authenticated using (shop_id = public.my_shop_id());
 
 revoke all on public.product_options from anon, authenticated;
--- Changes to a product (name, photo, prices, choices, stock) go through save_product, which checks them; only hiding is direct.
 revoke update on public.products from authenticated;
 grant select on public.products, public.product_options to authenticated;
 grant update (active) on public.products to authenticated;
@@ -56,11 +44,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.slug = lower(p_slug) and public.shop_open(s) and not public.shop_owes(s.id);
 $$;
 
--- Places an order in one step: checks every item belongs to the shop, holds the stock, and returns a private token
--- the customer uses to see their order. Stock is locked row by row, so two customers can't take the last piece.
--- Customers must be signed in: every order belongs to an account, so it shows in their order history.
--- Each item is { product_id, qty } plus option_id for a product with choices; it costs the sale price when there is one.
--- A delivery can come with a map pin (p_customer lat and lng, from "Use my current location"); then the address may be left out.
 create or replace function public.place_order(p_slug text, p_customer jsonb, p_items jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -73,7 +56,6 @@ begin
   select * into v_shop from public.shops where slug = lower(p_slug);
   if not found or not public.shop_open(v_shop) or public.shop_owes(v_shop.id) then raise exception 'This shop isn''t taking orders right now.'; end if;
   perform public.tidy(v_shop.id);
-  -- no holding a shop's stock with orders you don't pay for
   if (select count(*) from public.orders where shop_id = v_shop.id and customer_id = auth.uid() and status = 'awaiting' and amount_paid = 0) >= 3 then
     raise exception 'You have 3 unpaid orders here. Pay or cancel one first.';
   end if;
@@ -90,7 +72,6 @@ begin
     if v_lat is null then raise exception 'Add a delivery address.'; end if;
     v_addr := 'Map pin ' || round(v_lat::numeric, 5) || ', ' || round(v_lng::numeric, 5);
   end if;
-  -- no more than 10 orders a minute per shop from the order page, to stop floods
   if (select count(*) from public.orders where shop_id = v_shop.id and created_at > now() - interval '1 minute') >= 10 then
     raise exception 'Too many orders at once. Try again in a minute.';
   end if;
@@ -98,7 +79,6 @@ begin
   values (v_shop.id, auth.uid(), left(trim(p_customer->>'name'), 60), left(trim(coalesce(p_customer->>'phone', '')), 20), v_mode,
           v_addr, 0, v_shop.delivery_paid_by, v_lat, v_lng)
   returning * into v_order;
-  -- signed-in customers: remember their details for next time (an address they typed, not a map pin)
   if auth.uid() is not null then
     insert into public.customers (user_id, name, phone, address)
     values (auth.uid(), v_order.customer_name, v_order.customer_phone, case when v_addr like 'Map pin %' then '' else v_addr end)
@@ -135,9 +115,6 @@ begin
     'delivery_pending', v_mode = 'delivery' and v_shop.delivery_paid_by = 'customer');
 end $$;
 
--- Cancelled orders: their items go back on sale. A line with a choice goes back to that choice; a line for a choice the
--- shop has since removed has nowhere to go. Lines are added up first, so the same product twice in one order counts twice.
--- The products are locked first, in the same order everything else locks them (product, then choice).
 create or replace function public.restock(p_orders bigint[]) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -151,7 +128,6 @@ begin
   where p.id = i.product_id and not exists (select 1 from public.product_options o where o.product_id = p.id);
 end $$;
 
--- The customer cancels an unpaid order (before saying they've paid). The items go back on sale.
 create or replace function public.customer_cancel(p_token uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v public.orders := public.customer_order(p_token);
@@ -169,7 +145,6 @@ declare v public.orders := public.owned_order(p_order);
 begin
   if v.status <> 'awaiting' or v.amount_paid > 0 then raise exception 'Only unpaid orders can be cancelled.'; end if;
   if coalesce(p_reason, '') not in ('out_of_stock', 'cant_deliver', 'customer_asked', 'other') then raise exception 'Choose why you''re cancelling.'; end if;
-  -- the customer says the money is sent: check your bank app first; you can cancel a day after they said it
   if v.customer_says_paid and v.customer_says_paid_at > now() - interval '1 day' then
     raise exception 'The customer says they''ve paid. Check your bank app first.'; end if;
   perform public.restock(array[v.id]);
@@ -189,7 +164,6 @@ begin
   return v;
 end $$;
 
--- New stock for one choice (a size, a colour...). Returns that choice's stock.
 create or replace function public.add_option_stock(p_option uuid, p_qty int) returns int
 language plpgsql security definer set search_path = public as $$
 declare v int;
@@ -201,8 +175,6 @@ begin
   return v;
 end $$;
 
--- A product with choices: its price is the lowest choice's price and its stock all of theirs added up, so lists, counts
--- and Running low keep working. Its own sale price is cleared: each choice has its own.
 create or replace function public.product_options_sync() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v uuid := coalesce(new.product_id, old.product_id);
@@ -216,18 +188,11 @@ end $$;
 drop trigger if exists product_options_sync on public.product_options;
 create trigger product_options_sync after insert or update or delete on public.product_options for each row execute function public.product_options_sync();
 
--- A whole number from the app's form, or null when it's missing or not a number.
 create or replace function public.json_int(j jsonb) returns int
 language sql immutable set search_path = public as $$
   select case when jsonb_typeof(j) = 'number' and j::text::numeric between -2000000000 and 2000000000 then round(j::text::numeric)::int end;
 $$;
 
--- Adds a product, or changes one, in a single step: name, photo, price and sale price, when to warn, and its choices
--- (what they're called, and each one's name, price, sale price and stock). Prices can change any time; orders already
--- placed keep the prices they were placed at. p is
---   { name, photo_path, price, sale_price, stock, low_at, option_label, options: [{ id, name, price, sale_price, stock }] }
--- With choices, price, sale_price and stock come from them. A stock left out (null) stays as it is; anything new needs one.
--- A choice left out of the list is removed (orders keep its name). Returns the product's id.
 create or replace function public.save_product(p_product uuid, p jsonb) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
@@ -268,7 +233,6 @@ begin
   else
     v_label := coalesce(nullif(v_label, ''), 'Size');
     if char_length(v_label) > 20 then raise exception 'Use a shorter word for the choices, like Size or Colour.'; end if;
-    -- placeholders for a new product: the choices set its real price and stock just below
     v_price := least(greatest(coalesce((select min(public.json_int(e->'price')) from jsonb_array_elements(v_opts) e), 1), 1), 100000000);
     v_stock := 0;
   end if;
@@ -283,7 +247,6 @@ begin
     where id = v.id returning * into v;
   end if;
 
-  -- the choices: removed ones go, the rest are changed or added in the order given
   v_keep := array(select (e->>'id')::uuid from jsonb_array_elements(v_opts) e where e->>'id' ~ UUID_RE);
   delete from public.product_options where product_id = v.id and not (id = any(v_keep));
   for o in select * from jsonb_array_elements(v_opts) loop
@@ -316,7 +279,6 @@ begin
   return v.id;
 end $$;
 
--- One shop on one page: details, products, orders and money by week, reports, plan payments and its history. No customer details.
 create or replace function public.admin_shop_detail(p_shop uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare s public.shops;
@@ -349,7 +311,6 @@ begin
       from (select * from public.audit_log where shop_id = s.id order by created_at desc limit 50) a left join auth.users u on u.id = a.actor));
 end $$;
 
--- Keep customer details only as long as needed: blank them on orders closed more than p_days ago.
 create or replace function public.purge_customer_details(p_days int default 180) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
@@ -359,7 +320,6 @@ begin
     customer_details_purged = true
   where not customer_details_purged and status in ('delivered', 'cancelled') and done_at < now() - make_interval(days => greatest(p_days, 30));
   get diagnostics n = row_count;
-  -- the same for deleted shops' copies: names, phones and addresses go; the orders, money and chats stay
   update public.archives a set purged = true, data = jsonb_set(a.data, '{orders}', (select coalesce(jsonb_agg(o || jsonb_build_object('customer_name', 'Customer',
       'customer_phone', '', 'address', '', 'rider_phone', '', 'delivery_lat', null, 'delivery_lng', null) order by (o->>'id')::bigint), '[]'::jsonb)
       from jsonb_array_elements(a.data->'orders') o))
@@ -368,9 +328,6 @@ begin
   return n;
 end $$;
 
--- Tidy-up, every 10 minutes (and whenever a shop opens its app or a customer orders):
---   unpaid orders cancel after 48 hours (unless the customer says they've paid), and their items go back on sale;
---   a refund sent with a receipt counts as received if the customer hasn't answered in 48 hours.
 create or replace function public.tidy(p_shop uuid default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare ids bigint[]; m int;
@@ -383,7 +340,6 @@ begin
     returning o.id)
   select coalesce(array_agg(id), '{}') into ids from gone;
   perform public.restock(ids);
-  -- your Log keeps a line for everything ShopDesk does by itself
   insert into public.audit_log (actor, action, shop_id, detail)
   select null, 'auto_cancel', o.shop_id, left('Not paid in 48 hours: ' || string_agg(public.order_code(s.order_prefix, o.id), ', ' order by o.id), 300)
   from public.orders o join public.shops s on s.id = o.shop_id where o.id = any(ids) group by o.shop_id;
@@ -401,8 +357,6 @@ begin
   return cardinality(ids) + m;
 end $$;
 
--- Everything a shop had, as one copy: the shop, its owner's email, products, every order (with items, payments, the full
--- chat and the problem), reports and plan payments.
 create or replace function public.shop_snapshot(p_shop uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('shop', to_jsonb(s), 'owner_email', (select email from auth.users where id = s.owner_id), 'saved_at', now(),
@@ -419,8 +373,6 @@ language sql stable security definer set search_path = public as $$
   from public.shops s where s.id = p_shop;
 $$;
 
--- Find any order by its code (FG-24, or just 24): the order, its shop, problem and reports. A deleted shop's order comes
--- from its copy (download the copy to read that chat). Each lookup goes in the audit log.
 create or replace function public.admin_find_order(p_code text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare d text := substring(coalesce(p_code, '') from '([0-9]{1,18})\s*$'); v public.orders; s public.shops; a public.archives;
@@ -452,7 +404,6 @@ begin
   raise exception 'No order % found.', trim(p_code);
 end $$;
 
--- Function rights: customers may only use the order-page functions.
 revoke all on all functions in schema public from public, anon;
 grant execute on function public.get_storefront(text), public.get_order_public(uuid), public.report_shop(text, text, text, uuid), public.customer_says_paid(uuid), public.customer_received(uuid) to anon, authenticated;
 grant execute on function public.place_order(text, jsonb, jsonb) to authenticated;
@@ -470,7 +421,6 @@ grant execute on function public.is_admin(), public.my_shop_id(), public.set_del
   public.customer_cancel(uuid), public.report_message(bigint, text), public.admin_block_user(uuid, boolean, text),
   public.admin_find_order(text), public.admin_archives(), public.admin_archive(bigint, text),
   public.seen_app(), public.my_email_settings(), public.set_email_alerts(boolean) to authenticated;
--- the "Stop these emails" page works without signing in (the secret link is the key)
 grant execute on function public.email_by_token(uuid, boolean) to anon, authenticated;
 revoke execute on function public.owned_order(bigint) from authenticated;
 revoke execute on function public.shops_watch_changes() from authenticated;
@@ -484,7 +434,6 @@ revoke execute on function public.naira(int), public.lagos_time(timestamptz), pu
   public.is_blocked(uuid), public.report_block(uuid), public.cancel_text(text), public.tidy(uuid),
   public.admin_chat_free(public.orders), public.shop_snapshot(uuid), public.shops_archive(), public.email_claim(int), public.email_unclaim(uuid, bigint[]) from authenticated;
 revoke execute on function public.restock(bigint[]), public.product_options_sync(), public.json_int(jsonb) from authenticated;
-
 
 drop policy if exists photos_owner_read on storage.objects;
 create policy photos_owner_read on storage.objects for select to authenticated

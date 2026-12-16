@@ -1,11 +1,3 @@
-// What went wrong, in words people understand. Every error the app can meet comes through here:
-// the database (our own rule messages, and Postgres or PostgREST codes), sign-in, photo uploads, phone alerts,
-// and the connection itself (offline, slow, dropped). Nobody should ever see "Failed to fetch" or a code.
-//
-//   errInfo(e)  -> { kind, text, retry }   kind is one of the KINDS below; retry says a "Try again" makes sense
-//   errText(e)  -> just the sentence
-//   isNetwork(e) -> true when it's the connection, not the request
-
 export const KINDS = [
   'offline',
   'network',
@@ -40,7 +32,6 @@ const say = {
 const NETWORK =
   /failed to fetch|fetch failed|networkerror|network ?error|network request failed|load failed|err_internet|err_network|err_connection|internet connection appears to be offline|the network connection was lost|connection (was )?(reset|refused|closed)|socket hang up|econn/i;
 const TIMEOUT = /timeout|timed out|took too long/i;
-// messages that are for developers, not people: never shown as they are
 const TECHNICAL =
   /\b(fetch|json|jwt|token|undefined|null|nan|typeerror|referenceerror|syntaxerror|unexpected|stack|exception|constraint|relation|column|schema|postgres|postgrest|pgrst|supabase|uuid|sql|cannot read|is not a function|status code|internal server)\b|[{}<>]|::|\bat .+:\d+/i;
 
@@ -65,7 +56,6 @@ export function errInfo(e) {
   const m = raw.replace(/^.*?ERROR:\s*/, '').trim();
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-  // 1. the connection
   if (TIMEOUT.test(name) || (name === 'AbortError' && !offline) || /TimeoutError/.test(m))
     return info('timeout', null, true);
   if (offline && (NETWORK.test(m) || NETWORK.test(name) || /Fetch|Retryable/.test(name) || !m))
@@ -74,10 +64,8 @@ export function errInfo(e) {
     return info(offline ? 'offline' : 'network', null, true);
   }
 
-  // 2. our own rules: the database explains them in plain words (raise exception in schema.sql)
   if (code === 'P0001' && m) return info('rule', m);
 
-  // 3. signing in
   if (code === 'otp_expired' || /token has expired or is invalid|otp.*(expired|invalid)/i.test(m))
     return info('code', 'That code is wrong or has expired. Use the newest email, or ask for a new code.');
   if (/only request this after (\d+) seconds?/i.test(m)) {
@@ -101,21 +89,13 @@ export function errInfo(e) {
   )
     return info('session');
 
-  // 4. photos and files
-  if (
-    status === 413 ||
-    /exceeded the maximum allowed size|payload too large|entity too large|file.*too large/i.test(m)
-  )
+  if (status === 413 || /exceeded the maximum allowed size|payload too large|entity too large|file.*too large/i.test(m))
     return info('photo', 'That photo is too big. Pick a smaller one.');
-  if (
-    /mime type|not supported|invalid.*(file|image)|content.?type/i.test(m) &&
-    /image|photo|file|mime/i.test(m)
-  )
+  if (/mime type|not supported|invalid.*(file|image)|content.?type/i.test(m) && /image|photo|file|mime/i.test(m))
     return info('photo', "That file type isn't supported. Use a photo (JPG or PNG).");
   if (/already exists/i.test(m) && /object|resource|file/i.test(m))
     return info('photo', 'That photo is already saved. Try again.');
 
-  // 5. phone alerts (the browser's own errors)
   if (name === 'NotAllowedError' || /notifications? (are |were )?(blocked|denied)/i.test(m))
     return info(
       'alerts',
@@ -124,7 +104,6 @@ export function errInfo(e) {
   if (/push service|registration failed|pushmanager|subscribe/i.test(m))
     return info('alerts', "Your browser couldn't turn on alerts. Try again in a moment.", true);
 
-  // 6. database codes
   if (code === '23505') {
     if (/slug/i.test(m + details)) return info('input', 'That shop link is taken. Try another.');
     return info('input', 'That already exists.');
@@ -138,8 +117,7 @@ export function errInfo(e) {
   if (code === '22P02' || code === '22007' || code === '22003')
     return info('input', "Something in the form or link isn't right. Check it and try again.");
   if (code === '23503') return info('input', "That's no longer there. Refresh the page.");
-  if (code === '42501' || status === 403 || /row-level security|permission denied/i.test(m))
-    return info('permission');
+  if (code === '42501' || status === 403 || /row-level security|permission denied/i.test(m)) return info('permission');
   if (code === 'PGRST116') return info('input', "That couldn't be found. It may have been removed.");
   if (
     code === 'PGRST202' ||
@@ -155,7 +133,6 @@ export function errInfo(e) {
     return info('busy', null, true);
   if (status >= 500 || /^XX/.test(code) || /^P0/.test(code)) return info('server', null, true);
 
-  // 7. anything else: a plain sentence is shown as it is; anything technical gets the general message
   if (m && m.length <= 200 && !TECHNICAL.test(m) && !/^[A-Z_]+$/.test(m)) return info('rule', m);
   if (typeof console !== 'undefined') console.warn('ShopDesk error:', e);
   return info('unknown', null, true);

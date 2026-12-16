@@ -1,7 +1,6 @@
-// Whether a CSS media query matches, following the window as it's resized or turned (tablets).
 import { useEffect, useState } from 'react';
 
-export const WIDE = '(min-width: 1100px)'; // a laptop, or a tablet on its side: room beside the page
+export const WIDE = '(min-width: 1100px)';
 
 export function useMedia(query) {
   const [on, setOn] = useState(() => {

@@ -1,5 +1,3 @@
-// Starts the ShopDesk demo: the real app, a pretend database with a sample shop, and a small bar on top
-// to switch between the shop owner's app and what a customer sees.
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../src/styles.css';
@@ -16,13 +14,10 @@ function go(path) {
   window.scrollTo(0, 0);
 }
 
-// Links inside the app (/orders, /o/..., /privacy, the shop's own page) open here instead of leaving the demo,
-// moving the same way they do on the real site.
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
   const a = e.target.closest ? e.target.closest('a[href]') : null;
   const href = a && a.getAttribute('href');
-  // phone numbers in the demo are made up, so a call link says what it does on the real site instead of dialling a stranger
   if (href && href.startsWith('tel:')) {
     e.preventDefault();
     const n = href.slice(4).replace(/^\+234/, '0');
@@ -37,18 +32,14 @@ document.addEventListener('click', (e) => {
   navigate(href, { move: a.dataset.move });
 });
 
-// shows the month-end report alert, which the real database sends on the last day of each month
 demo.monthEndAlert = monthEndAlert;
 
 function switchTo(kind) {
   demo.setHint('');
   if (kind === 'new') {
-    // someone new on shopdesk.com.ng: signed out, on the first screen
     try {
       localStorage.removeItem('shopdesk-start');
-    } catch (e) {
-      /* private browsing */
-    }
+    } catch (e) {}
     signInAs(null);
     go('/');
     return;

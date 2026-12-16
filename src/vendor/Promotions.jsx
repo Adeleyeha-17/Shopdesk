@@ -1,6 +1,3 @@
-// Shop tab > Sales and discount codes: a one-line sale banner at the top of the shop's page, and discount codes customers
-// type at checkout (% off or ₦ off, with an optional minimum order, end date and number of uses). The database checks
-// every code again when an order is placed.
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { naira } from '../lib/money.js';
@@ -169,7 +166,13 @@ function NewCode({ onDone, say }) {
       </div>
       <div className="field">
         <label htmlFor="cpValue">{f.kind === 'percent' ? 'Percentage off (1 to 90)' : 'Amount off (₦)'}</label>
-        <input id="cpValue" inputMode="numeric" value={f.value} onChange={set('value')} placeholder={f.kind === 'percent' ? 'e.g. 10' : 'e.g. 2000'} />
+        <input
+          id="cpValue"
+          inputMode="numeric"
+          value={f.value}
+          onChange={set('value')}
+          placeholder={f.kind === 'percent' ? 'e.g. 10' : 'e.g. 2000'}
+        />
       </div>
       <div className="field">
         <label htmlFor="cpMin">Minimum order (₦, optional)</label>

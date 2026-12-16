@@ -1,6 +1,3 @@
-// Rating the shop, on a delivered order's page. One rating per customer per shop: rating again (after another order)
-// changes it. Everyone can see the stars and comment, with the customer's first name and initial.
-// A delivered order opened unrated opens the rating sheet by itself, until they post or close it once.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { errText } from '../lib/helpers.js';
@@ -20,9 +17,7 @@ function markAsked(token) {
   try {
     const l = JSON.parse(localStorage.getItem(ASKED) || '[]');
     localStorage.setItem(ASKED, JSON.stringify([token, ...l].slice(0, 50)));
-  } catch (e) {
-    /* private browsing */
-  }
+  } catch (e) {}
 }
 
 function StarPicker({ value, onPick, big }) {
@@ -124,9 +119,9 @@ function RateSheet({ shopName, start, onClose, onSaved, token }) {
 }
 
 export function RateShop({ token, shopName, slug }) {
-  const [mine, setMine] = useState(undefined); // undefined: loading or not theirs; null: not rated; { stars, comment }
+  const [mine, setMine] = useState(undefined);
   const [ok, setOk] = useState(false);
-  const [sheet, setSheet] = useState(null); // { stars, comment } to start the sheet with
+  const [sheet, setSheet] = useState(null);
   useEffect(() => {
     supabase.rpc('my_shop_rating', { p_token: token }).then(({ data, error }) => {
       if (error) return;

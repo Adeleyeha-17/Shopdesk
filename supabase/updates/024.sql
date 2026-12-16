@@ -1,5 +1,4 @@
 -- 024: the "approved" message in the ShopDesk chat gives the shop's full link (https://...), so it opens with a tap.
--- Run after 023. Safe to run more than once.
 
 create or replace function public.admin_review_shop(p_shop uuid, p_approve boolean, p_note text default null) returns void
 language plpgsql security definer set search_path = public as $$

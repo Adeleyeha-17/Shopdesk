@@ -1,9 +1,6 @@
-// The pop-up at the bottom of the screen: one short line, and sometimes a button (like Open for a new message).
-// toast: { text, title?, action?: { label, run } } or null.
 import React, { useEffect, useState } from 'react';
 
 export function Toast({ toast: now, onClose, low = false }) {
-  // when it goes, the last one stays a moment longer so it can slide away
   const [last, setLast] = useState(now);
   useEffect(() => {
     if (now) {
@@ -44,7 +41,6 @@ export function Toast({ toast: now, onClose, low = false }) {
   );
 }
 
-// A toast that goes away by itself: [toast, say(text | toast), close]
 export function useToast(ms = 4000) {
   const [toast, setToast] = React.useState(null);
   const timer = React.useRef(null);

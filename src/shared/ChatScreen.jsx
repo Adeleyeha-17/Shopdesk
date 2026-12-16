@@ -1,10 +1,8 @@
-// A chat that takes the whole screen on a phone (and a large panel on a computer): a header that stays at the top,
-// the messages, and the message box sitting right on the keyboard. The phone's back button closes it, like leaving a page.
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useKeyboardFit } from './useKeyboardFit.js';
 
-const BACK_CLOSES = true; // the demo, shown inside another page, closes it without the browser's history
+const BACK_CLOSES = true;
 
 export function ChatScreen({ title, sub, mark = false, close, children }) {
   const shut = useRef(close);
@@ -19,9 +17,7 @@ export function ChatScreen({ title, sub, mark = false, close, children }) {
         window.history.pushState({ chat: true }, '');
         pushed.current = true;
       }
-    } catch (e) {
-      /* this view doesn't allow it: Back closes it instead */
-    }
+    } catch (e) {}
     const back = () => shut.current();
     const esc = (e) => e.key === 'Escape' && (pushed.current ? window.history.back() : shut.current());
     window.addEventListener('popstate', back);

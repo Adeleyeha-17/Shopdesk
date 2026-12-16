@@ -1,15 +1,9 @@
 -- 035: alerts that bring people back.
---   - Cart reminders: a signed-in customer's cart is kept on their account too (it opens on another phone), and if they
---     leave it, ShopDesk reminds them: 3 hours later, then once more after a day.
---   - A Monday summary for each shop: last week's sales, orders, the change on the week before, and the best seller.
---   - Sales are slower: when a shop's week is well behind last week's, an alert, and a card on the Sales tab that starts
---     a discount (code and banner) in one tap, ready to announce.
--- Run after 034. Safe to run more than once.
 
 create table if not exists public.saved_carts (
   user_id uuid not null references auth.users(id) on delete cascade,
   shop_id uuid not null references public.shops(id) on delete cascade,
-  items jsonb not null,               -- { "product id" or "product id:size id": quantity }, as on the phone
+  items jsonb not null,
   count int not null default 0,
   updated_at timestamptz not null default now(),
   reminders smallint not null default 0 check (reminders between 0 and 2),
@@ -22,7 +16,6 @@ alter table public.shop_nudges drop constraint if exists shop_nudges_kind_check;
 alter table public.shop_nudges add constraint shop_nudges_kind_check
   check (kind in ('orders_waiting', 'no_products', 'quiet', 'weekly', 'slow'));
 
--- The phone sends the cart a moment after it changes (an empty cart is forgotten). Signed out: nothing is kept.
 create or replace function public.save_cart(p_slug text, p_items jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_shop uuid; v_items jsonb; v_count int;
@@ -44,7 +37,6 @@ begin
     reminders = case when saved_carts.items is distinct from excluded.items then 0 else saved_carts.reminders end;
 end $$;
 
--- (not once they've ordered from the shop since: that cart became the order)
 create or replace function public.my_cart(p_slug text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce((select c.items from public.saved_carts c join public.shops s on s.id = c.shop_id
@@ -53,9 +45,6 @@ language sql stable security definer set search_path = public as $$
     '{}'::jsonb);
 $$;
 
--- Reminds customers about carts they left, from 9am to 8pm Lagos time: 3 hours after the last change, and once more a
--- day after. Not if they've ordered from that shop since, the shop isn't open, or nothing in it is for sale any more.
--- Carts older than 3 days are left alone. p_hour stands in for the Lagos hour, for tests.
 create or replace function public.remind_carts(p_hour int default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; h int := coalesce(p_hour, extract(hour from now() at time zone 'Africa/Lagos')::int);
@@ -69,7 +58,6 @@ begin
       and ((c.reminders = 0 and c.updated_at < now() - interval '3 hours') or (c.reminders = 1 and c.updated_at < now() - interval '24 hours'))
       and not exists (select 1 from public.orders o where o.shop_id = c.shop_id and o.customer_id = c.user_id and o.created_at > c.updated_at)
   loop
-    -- the dearest thing still for sale leads the reminder
     select (array_agg(p.name order by coalesce(p.sale_price, p.price) desc, p.name))[1], count(*) into v_first, v_left
     from public.products p
     where p.id in (select split_part(k, ':', 1)::uuid from jsonb_object_keys(r.items) k) and p.active and not p.hidden_by_admin;
@@ -87,7 +75,6 @@ begin
   return n;
 end $$;
 
--- What a shop sold between two moments: money in for paid orders (without delivery), how many, and the best seller.
 create or replace function public.shop_sold(p_shop uuid, p_from timestamptz, p_to timestamptz) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -99,7 +86,6 @@ language sql stable security definer set search_path = public as $$
   where o.shop_id = p_shop and o.status in ('paid', 'out', 'delivered') and o.paid_at >= p_from and o.paid_at < p_to;
 $$;
 
--- This week so far against the same days and hours last week (weeks start Monday, Lagos time).
 create or replace function public.week_pace(p_shop uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   with w as (select (date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as monday)
@@ -109,8 +95,6 @@ language sql stable security definer set search_path = public as $$
   from w;
 $$;
 
--- The Sales tab: is this week slower? slow when last week had ₦10,000 or more by now and this week has under 60% of it,
--- from Wednesday on. sale_on: a quick sale is already running.
 create or replace function public.sales_pace() returns jsonb
 language sql stable security definer set search_path = public as $$
   select p || jsonb_build_object('slow', extract(isodow from now() at time zone 'Africa/Lagos') >= 3
@@ -121,8 +105,6 @@ language sql stable security definer set search_path = public as $$
   where s.owner_id = auth.uid();
 $$;
 
--- One tap from the slow-sales card: a discount code (SAVE10 and the like) on for 3 days, and the sale banner saying so.
--- Returns the code, ready to announce.
 create or replace function public.quick_sale(p_percent int) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.shops; v_code text; v_id bigint; v_end date := (now() at time zone 'Africa/Lagos')::date + 3;
@@ -140,8 +122,6 @@ begin
   return jsonb_build_object('id', v_id, 'code', v_code, 'ends_on', v_end);
 end $$;
 
--- Monday summaries (8 to 11am Lagos time) and slow-week alerts (Wednesday to Saturday, 10am to 6pm), at most one of each
--- a week per shop. p_hour and p_dow (1 Monday … 7 Sunday) stand in for the Lagos time, for tests.
 create or replace function public.shop_summaries(p_hour int default null, p_dow int default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; h int := coalesce(p_hour, extract(hour from now() at time zone 'Africa/Lagos')::int);
@@ -189,7 +169,6 @@ revoke all on function public.save_cart(text, jsonb), public.my_cart(text), publ
   public.week_pace(uuid), public.sales_pace(), public.quick_sale(int), public.shop_summaries(int, int) from public, anon, authenticated;
 grant execute on function public.save_cart(text, jsonb), public.my_cart(text), public.sales_pace(), public.quick_sale(int) to authenticated;
 
--- Every hour: shop nudges, payment reminders, cart reminders, summaries; then the push sender sends them straight away.
 do $nudge$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then

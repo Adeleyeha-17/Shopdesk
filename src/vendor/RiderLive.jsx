@@ -1,11 +1,10 @@
-// On an order that's with the shop's own rider: send the rider their tracking link, then see where they are.
 import React, { useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { copyText, waLink, errText } from '../lib/helpers.js';
 import { useLiveRider, agoText } from '../shared/LiveRider.jsx';
 import { LiveMap } from '../shared/LiveMap.jsx';
 
-const demoOpen = null; // the demo opens the rider page here instead of WhatsApp
+const demoOpen = null;
 
 export function RiderLive({ o, shop, code, say }) {
   const [live] = useLiveRider({ order: o.id, on: o.status === 'out' });

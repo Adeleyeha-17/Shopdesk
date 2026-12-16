@@ -1,6 +1,3 @@
-// Shops near you: every shop taking orders, the ones in the customer's area first, then the rest of their city,
-// then everywhere else; best rated first. The area comes from their account, or what they picked on this phone.
-// A shop's area is read from where it says it's based ("Yaba, Lagos" -> Yaba).
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { photoUrl } from '../lib/photos.js';
@@ -18,9 +15,7 @@ export function savedArea() {
 export function saveArea(a) {
   try {
     localStorage.setItem(KEY, a);
-  } catch (e) {
-    /* private browsing */
-  }
+  } catch (e) {}
 }
 
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9z';
@@ -48,8 +43,6 @@ export const PinIcon = () => (
 );
 const inLagos = (s) => LAGOS.includes(s.area) || /lagos/i.test(s.location || '');
 
-// skip: shops already on their list above, so a shop isn't shown twice. title: the heading (h1 when it's the whole page).
-// A row you scroll sideways: On sale now, New this week.
 function ShopRow({ title, list, tag, fresh }) {
   if (!list.length) return null;
   return (
@@ -60,7 +53,11 @@ function ShopRow({ title, list, tag, fresh }) {
           <li key={x.slug}>
             <a className="hcard" href={'/' + x.slug}>
               <span className={'hcard-pic' + (x.photo_path ? '' : ' letter')}>
-                {x.photo_path ? <img src={photoUrl(x.photo_path)} alt="" loading="lazy" /> : (x.name.trim()[0] || '?').toUpperCase()}
+                {x.photo_path ? (
+                  <img src={photoUrl(x.photo_path)} alt="" loading="lazy" />
+                ) : (
+                  (x.name.trim()[0] || '?').toUpperCase()
+                )}
                 <span className={'hcard-tag' + (fresh ? ' new' : '')}>{tag(x)}</span>
               </span>
               <b>{x.name}</b>
@@ -85,7 +82,6 @@ export function NearYou({ skip = [], heading = 'h2', uid = null }) {
       else setShops((data || []).map((s) => ({ ...s, area: areaIn(s.location) })));
     });
   }, []);
-  // signed in: their saved area wins
   useEffect(() => {
     if (!uid) return;
     supabase
@@ -115,7 +111,10 @@ export function NearYou({ skip = [], heading = 'h2', uid = null }) {
     const list = shops
       .filter((s) => !skip.includes(s.slug))
       .filter((s) => !words || (s.name + ' ' + s.sells + ' ' + s.location).toLowerCase().includes(words))
-      .sort((a, b) => (b.ratings ? 1 : 0) - (a.ratings ? 1 : 0) || (b.rating || 0) - (a.rating || 0) || b.ratings - a.ratings);
+      .sort(
+        (a, b) =>
+          (b.ratings ? 1 : 0) - (a.ratings ? 1 : 0) || (b.rating || 0) - (a.rating || 0) || b.ratings - a.ratings,
+      );
     if (!area) return [['All shops', list]];
     const here = list.filter((s) => s.area === area);
     const city = LAGOS.includes(area) ? list.filter((s) => s.area !== area && inLagos(s)) : [];

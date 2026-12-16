@@ -1,6 +1,3 @@
-// On the Shop tab, once Admin switches them on: the pickup address for ShopDesk Delivery, and what paying online
-// means for the shop. Until then, each shows as "Coming soon" with an "I want this" button (Admin sees how many tapped
-// it, and the shops that did hear when it's switched on).
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/database.js';
 import { useMoneySwitches } from '../lib/moneyApi.js';
@@ -70,9 +67,7 @@ export function MoneyCards({ shop, reloadShop, say }) {
       {sw.delivery && (
         <section className="card">
           <h2>ShopDesk Delivery</h2>
-          <p className="note">
-            A courier picks up from you and delivers to the door.
-          </p>
+          <p className="note">A courier picks up from you and delivers to the door.</p>
           {!online && (
             <p className="err">
               Customers pay delivery orders online, so pick your bank by name under Your shop, not Other bank.
@@ -102,12 +97,11 @@ export function MoneyCards({ shop, reloadShop, say }) {
           <h2>Customers pay online</h2>
           {online ? (
             <p className="note">
-              Paid straight to your {shop.bank} account{sw.fee_by === 'shop' ? ', minus the payment fee.' : ', in full.'}
+              Paid straight to your {shop.bank} account
+              {sw.fee_by === 'shop' ? ', minus the payment fee.' : ', in full.'}
             </p>
           ) : (
-            <p className="note">
-              Pick your bank by name under Your shop to get paid online.
-            </p>
+            <p className="note">Pick your bank by name under Your shop to get paid online.</p>
           )}
         </section>
       )}

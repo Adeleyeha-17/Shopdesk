@@ -1,5 +1,3 @@
-// A receipt for a paid order, for the customer and for the shop: shown in a sheet, and saved or shared as a picture
-// (the picture is always white, like paper). It only exists once the shop has the money.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { naira } from '../lib/money.js';
 import { clockOf } from '../lib/dates.js';
@@ -7,7 +5,6 @@ import { clockOf } from '../lib/dates.js';
 const dateOf = (t) =>
   new Date(t).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + clockOf(t);
 
-// The customer's order page data (get_order_public) as a receipt.
 export function receiptFromOrderPage(o) {
   if (!o || !o.receipt) return null;
   return {
@@ -28,19 +25,18 @@ export function receiptFromOrderPage(o) {
   };
 }
 
-// The shop's own order (with its items), its problem if there is one, and whether any of the money came online.
 export function receiptFromShopOrder(o, shop, problem, online) {
   const back = problem && problem.refund_received_at ? (problem.owed_amount ?? problem.refund_amount) : null;
   return {
     shop: shop.name,
     location: shop.location || '',
-    code: null, // set by the caller (it knows the shop's order code)
+    code: null,
     at: o.paid_at || o.created_at,
     customer: o.customer_name,
     items: (o.order_items || [])
       .slice()
       .sort((a, b) => a.id - b.id)
-      .map((i) => ({ name: i.name, qty: i.qty, price: i.price })), // the name includes the size
+      .map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
     mode: o.mode,
     fee: o.delivery_fee,
     feeBy: o.delivery_paid_by,
@@ -52,7 +48,6 @@ export function receiptFromShopOrder(o, shop, problem, online) {
   };
 }
 
-// The lines of a receipt, the same on screen and in the picture.
 function linesOf(r) {
   const items = r.items.map((i) => ({
     label: i.name,
@@ -76,7 +71,6 @@ function linesOf(r) {
   return { items, extra, how, refund };
 }
 
-// The picture: drawn line by line on a canvas, three times sharper than the screen.
 function drawPicture(r) {
   const W = 360,
     PAD = 24,
@@ -86,7 +80,6 @@ function drawPicture(r) {
   const g = c.getContext('2d');
   const L = linesOf(r);
   const f = (w, size) => `${w} ${size}px ${font}`;
-  // long names wrap onto more lines
   const wrap = (text, width, style) => {
     g.font = style;
     const words = String(text).split(' ');
@@ -190,9 +183,7 @@ function drawPicture(r) {
 
 const canShareFiles = () => {
   try {
-    return !!(
-      navigator.canShare && navigator.canShare({ files: [new File(['x'], 'r.png', { type: 'image/png' })] })
-    );
+    return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'r.png', { type: 'image/png' })] }));
   } catch {
     return false;
   }
