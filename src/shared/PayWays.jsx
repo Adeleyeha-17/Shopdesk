@@ -2,6 +2,7 @@ import React from 'react';
 
 export const WAYS = {
   flutterwave: { name: 'Flutterwave', what: 'Card or bank transfer' },
+  paystack: { name: 'Paystack', what: 'Card, transfer or USSD' },
 };
 
 export const HOW = {
@@ -29,10 +30,13 @@ export function onlineFee(base) {
   if (!(base > 0)) return 0;
   let f = 0;
   for (let i = 0; i < 3; i++) {
+    const p1 = Math.ceil((base * 1000) / 985);
+    const paystack =
+      base + f < 2500 && p1 < 2500 ? p1 - base : Math.min(Math.ceil(((base + 100) * 1000) / 985) - base, 2000);
     const f1 = Math.ceil((base * 10000) / 9785);
     const f2 = Math.ceil(((base + 50) * 10000) / 9785);
     const flutterwave = base + f < 10000 && f1 < 10000 ? f1 - base : f2 <= 100000 ? f2 - base : 2200;
-    f = flutterwave;
+    f = Math.max(paystack, flutterwave);
   }
   return f;
 }

@@ -183,12 +183,14 @@ select exists (select 1 from jsonb_array_elements(shops_near()) x where x->>'slu
 reset role;
 select count(*) > 0 from audit_log where action = 'pay_test' and shop_id = :'mshop';
 select admin_set_pay_test(:'mshop', false) from (select set_config('request.jwt.claim.sub', 'c9000000-0000-4000-8000-000000000009', false)) x;
-\echo M19 ways to pay online: Flutterwave only; anything else and a non-admin are refused; a test shop gets the same (expect flutterwave; a check error twice; Not allowed; flutterwave; permission denied for the payout accounts; flutterwave):
+\echo M19 ways to pay online: Flutterwave and Paystack; anything else and a non-admin are refused; a test shop gets the same (expect flutterwave; paystack saved; a check error; back to flutterwave; Not allowed; flutterwave; permission denied for the payout accounts; flutterwave):
 set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';
 select order_money(:'tok4')->>'gateways';
 reset role; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000009';
 select admin_save_settings('{"pay_gateways": ["paystack"]}');
+select pay_gateways from settings;
 select admin_save_settings('{"pay_gateways": ["bitcoin"]}');
+select admin_save_settings('{"pay_gateways": ["flutterwave"]}');
 set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000003';
 select admin_save_settings('{"pay_gateways": ["flutterwave"]}');
 set role authenticated; set request.jwt.claim.sub = 'c9000000-0000-4000-8000-000000000002';

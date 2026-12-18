@@ -154,6 +154,23 @@ async function fakeFetch(url, init = {}) {
     if (u.pathname.startsWith('/v1/shipping/labels/cancel/'))
       return reply({ order_id: u.pathname.split('/').pop(), status: 'cancelled' });
   }
+  if (u.host === 'api.paystack.co') {
+    if (u.pathname === '/bank')
+      return reply([
+        { code: '999992', name: 'OPay Digital Services Limited (OPay)', slug: 'paycom', active: true },
+        { code: '058', name: 'Guaranty Trust Bank', slug: 'guaranty-trust-bank', active: true },
+      ]);
+    if (u.pathname === '/subaccount') return reply({ subaccount_code: 'ACCT_ps1' });
+    if (u.pathname === '/transaction/initialize')
+      return reply({ authorization_url: 'https://checkout.paystack.com/abc' });
+    if (u.pathname.startsWith('/transaction/verify/'))
+      return reply({
+        id: 77,
+        status: gw.paystack ? 'success' : 'abandoned',
+        amount: (gw.paystack || 0) * 100,
+        currency: 'NGN',
+      });
+  }
   if (u.host === 'api.flutterwave.com') {
     if (u.pathname === '/v3/banks/NG')
       return reply([
@@ -186,7 +203,7 @@ async function fakeFetch(url, init = {}) {
   }
   return new Response('{}', { status: 404 });
 }
-const gw = { flutterwave: 0 }; // what the fake Flutterwave says was paid (₦), 0: not paid
+const gw = { flutterwave: 0, paystack: 0 }; // what the fake Flutterwave says was paid (₦), 0: not paid
 const env = (k) => ENV[k];
 const post = async (body, who, hook, headers = {}) => {
   const raw = typeof body === 'string' ? body : JSON.stringify(body);
@@ -440,7 +457,7 @@ r = await post({ action: 'status' }, 'admin');
 check(
   'Admin sees live or test mode and the wallet',
   r.flutterwave?.mode === 'live' &&
-    !('paystack' in r) &&
+    r.paystack?.set === false &&
     !('monnify' in r) &&
     r.courier?.mode === 'test' &&
     r.courier.balance === 25001,
@@ -809,8 +826,45 @@ r = await post({ action: 'paydebt' }, 'shop');
 check('… and owing nothing, no payment starts', /owe nothing/i.test(r.error || ''), r);
 await sql`update shops set pay_test = false where id = ${shop.id}`;
 
+// ---------- Paystack beside Flutterwave ----------
+ENV.PAYSTACK_SECRET_KEY = 'sk_live_ps';
+await asAdmin({ pay_gateways: ['paystack'] });
+const t9 = await newOrder();
+r = await post({ action: 'pay', token: t9, via: 'paystack' }, 'cust');
+const pSub = calls.filter((c) => c.url.endsWith('/subaccount')).pop()?.body;
+const pInit = calls.filter((c) => c.url.endsWith('/transaction/initialize')).pop()?.body;
+check(
+  'Paystack: a subaccount for the shop bank account, and ShopDesk keeps only its part',
+  r.url === 'https://checkout.paystack.com/abc' &&
+    pSub?.settlement_bank === '999992' &&
+    pSub.account_number === '0123456780' &&
+    pInit?.subaccount === 'ACCT_ps1' &&
+    pInit.amount - pInit.transaction_charge === 1500000 &&
+    pInit.callback_url.endsWith('/o/' + t9),
+  { r, pSub, pInit },
+);
+const sig = (raw, key) => crypto.createHmac('sha512', key).update(raw).digest('hex');
+let raw = JSON.stringify({ event: 'charge.success', data: { reference: pInit.reference } });
+r = await post(raw, null, 'paystack', { 'x-paystack-signature': sig(raw, 'wrong') });
+check('a Paystack message with a wrong signature is refused', r.status === 401, r);
+gw.paystack = pInit.amount / 100;
+r = await post(raw, null, 'paystack', { 'x-paystack-signature': sig(raw, 'sk_live_ps') });
+row = (await sql`select status, provider from online_payments where reference = ${pInit.reference}`)[0];
+const [{ status: o9 }] = await sql`select status from orders where public_token = ${t9}::uuid`;
+check(
+  'when Paystack confirms the payment, the order is paid',
+  row?.status === 'paid' && row.provider === 'paystack' && o9 === 'paid',
+  { row, o9 },
+);
+await asAdmin({ pay_gateways: ['flutterwave'] });
+delete ENV.PAYSTACK_SECRET_KEY;
+
 r = await post({ action: 'pay', token: tok }, 'gone');
-check('a sign-in that has ended is reported as that, so the app can sign the person in again', r.signin === true && /sign-in has ended/.test(r.error || ''), r);
+check(
+  'a sign-in that has ended is reported as that, so the app can sign the person in again',
+  r.signin === true && /sign-in has ended/.test(r.error || ''),
+  r,
+);
 await sql.begin(async (tx) => {
   await tx`select set_config('request.jwt.claim.sub', ${ADMIN}, true)`;
   await tx`select admin_save_settings('{"online_pay_on":false,"delivery_on":false}')`;

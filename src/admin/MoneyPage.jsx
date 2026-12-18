@@ -257,8 +257,9 @@ export function MoneyPage({ say }) {
           {keys && keys.error && <p className="err">{keys.error}</p>}
           {ck && ck.error && <p className="err">{ck.error}</p>}
           <p className="note">
-            Keys live in Supabase (Edge Functions, Secrets): FLW_SECRET_KEY, FLW_WEBHOOK_HASH and SHIPBUBBLE_API_KEY.
-            Test keys are pretend: nothing real is charged. Top up the Shipbubble wallet before switching delivery on.
+            Keys live in Supabase (Edge Functions, Secrets): FLW_SECRET_KEY, FLW_WEBHOOK_HASH, PAYSTACK_SECRET_KEY and
+            SHIPBUBBLE_API_KEY. Test keys are pretend: nothing real is charged. Top up the Shipbubble wallet before
+            switching delivery on.
           </p>
         </section>
         <section className="panel">

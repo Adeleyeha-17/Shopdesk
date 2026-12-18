@@ -3,8 +3,9 @@ import postgres from 'npm:postgres@3.4.5';
 
 const SITE = 'https://shopdesk.com.ng';
 const FLUTTERWAVE = 'https://api.flutterwave.com/v3';
-export const GATEWAYS = ['flutterwave'];
-const NAMES = { flutterwave: 'Flutterwave' };
+const PAYSTACK = 'https://api.paystack.co';
+export const GATEWAYS = ['flutterwave', 'paystack'];
+const NAMES = { flutterwave: 'Flutterwave', paystack: 'Paystack' };
 const SHIPBUBBLE = 'https://api.shipbubble.com/v1';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -65,7 +66,14 @@ export function makeApi(env, fetcher) {
     if (!key) throw say('Paying with Flutterwave isn’t set up yet. Pick another way to pay.');
     return call(FLUTTERWAVE, path, key, body, method);
   };
+  const paystack = (path, body, method) => {
+    const key = get('PAYSTACK_SECRET_KEY');
+    if (!key) throw say('Paying with Paystack isn’t set up yet. Pick another way to pay.');
+    return call(PAYSTACK, path, key, body, method);
+  };
   const modeOf = (g) => {
+    if (g === 'paystack')
+      return get('PAYSTACK_SECRET_KEY') ? (get('PAYSTACK_SECRET_KEY').startsWith('sk_live_') ? 'live' : 'test') : null;
     if (g === 'flutterwave')
       return get('FLW_SECRET_KEY') ? (/_TEST/i.test(get('FLW_SECRET_KEY')) ? 'test' : 'live') : null;
     return null;
@@ -76,7 +84,7 @@ export function makeApi(env, fetcher) {
     return call(SHIPBUBBLE, path, key, body, method);
   };
 
-  return { flutterwave, ship, get, modeOf, testMode: (g) => modeOf(g) === 'test' };
+  return { flutterwave, paystack, ship, get, modeOf, testMode: (g) => modeOf(g) === 'test' };
 }
 
 let categories = null;
@@ -448,7 +456,11 @@ const bankLists = {};
 export async function bankCode(api, bank, via = 'flutterwave') {
   const re = BANKS[bank];
   if (!re) return null;
-  if (!bankLists[via]) bankLists[via] = (await api.flutterwave('/banks/NG')) || [];
+  if (!bankLists[via])
+    bankLists[via] =
+      via === 'paystack'
+        ? (await api.paystack('/bank?country=nigeria&perPage=200')) || []
+        : (await api.flutterwave('/banks/NG')) || [];
   const hits = bankLists[via].filter((b) => b.active !== false && (re.test(b.name || '') || re.test(b.slug || '')));
   hits.sort((a, b) => String(a.name).length - String(b.name).length);
   return hits[0]?.code || null;
@@ -494,15 +506,18 @@ export const likelyBanks = (num) => [
   ...Object.keys(NUBAN).filter((b) => nubanOk(NUBAN[b], num)),
 ];
 
-export const lookupVia = (api) => (api.modeOf('flutterwave') === 'live' ? 'flutterwave' : null);
+export const lookupVia = (api) => ['flutterwave', 'paystack'].find((g) => api.modeOf(g) === 'live') || null;
 
-export async function findAccount(api, num, banks, via = 'flutterwave') {
+export async function findAccount(api, num, banks, via = lookupVia(api) || 'flutterwave') {
   const found = await Promise.all(
     banks.map(async (b) => {
       try {
         const code = await bankCode(api, b, via);
         if (!code) return null;
-        const d = await api.flutterwave('/accounts/resolve', { account_number: num, account_bank: code });
+        const d =
+          via === 'paystack'
+            ? await api.paystack('/bank/resolve?account_number=' + num + '&bank_code=' + encodeURIComponent(code))
+            : await api.flutterwave('/accounts/resolve', { account_number: num, account_bank: code });
         const name = d && (d.account_name || d.accountName);
         return name ? { bank: b, account_name: String(name).trim().slice(0, 60) } : null;
       } catch (e) {
@@ -524,6 +539,32 @@ function allowCheck(uid) {
 }
 
 const NOT_YET = 'This shop can’t take online payments yet. Pay by transfer to the account below.';
+
+export async function ensureSubaccount(sql, api, shop) {
+  const want = shop.bank + ':' + shop.account_number;
+  if (shop.subaccount && shop.subaccount_for === want) return shop.subaccount;
+  const code = await bankCode(api, shop.bank, 'paystack');
+  if (!code || !/^\d{10}$/.test(shop.account_number || '')) throw say(NOT_YET);
+  const body = {
+    business_name: String(shop.name).slice(0, 100),
+    settlement_bank: code,
+    account_number: shop.account_number,
+    percentage_charge: 0,
+  };
+  let d;
+  try {
+    d = shop.subaccount
+      ? await api.paystack('/subaccount/' + shop.subaccount, body, 'PUT')
+      : await api.paystack('/subaccount', body);
+  } catch (e) {
+    if (e instanceof Say) throw e;
+    console.error('paystack subaccount: ' + e.message);
+    throw Object.assign(say(NOT_YET), { detail: 'subaccount: ' + String(e.body?.message || e.message).slice(0, 150) });
+  }
+  const sub = d?.subaccount_code || shop.subaccount;
+  await sql`update public.shops set paystack_subaccount = ${sub}, paystack_for = ${want} where id = ${shop.id}`;
+  return sub;
+}
 export async function payoutFor(sql, api, shop, via) {
   const want = shop.bank + ':' + shop.account_number;
   const have = (
@@ -577,6 +618,36 @@ const totals = (r) => {
 };
 
 const GATE = {
+  paystack: {
+    async start(sql, api, r, back, ref) {
+      const { fee, total, ours, shopShare } = totals(r);
+      const sub = api.testMode('paystack') || shopShare <= 0 ? null : await ensureSubaccount(sql, api, r.shop);
+      const body = {
+        email: r.email,
+        amount: total * 100,
+        currency: 'NGN',
+        reference: ref,
+        ...(sub && {
+          subaccount: sub,
+          bearer: fee > 0 || (r.delivery_part > 0 && r.fee_by === 'shopdesk') ? 'account' : 'subaccount',
+        }),
+        callback_url: SITE + back,
+        ...(r.how === 'bank' && { channels: ['bank_transfer'] }),
+        ...(r.how === 'card' && { channels: ['card'] }),
+        metadata: { order_id: r.order_id, shop: r.shop.slug, cancel_action: SITE + back },
+      };
+      if (sub && ours > 0) body.transaction_charge = ours * 100;
+      return { url: (await api.paystack('/transaction/initialize', body)).authorization_url, split: !!sub };
+    },
+    async verify(api, ref) {
+      const d = await api.paystack('/transaction/verify/' + encodeURIComponent(ref));
+      if (d?.status !== 'success' || (d.currency && d.currency !== 'NGN')) return { status: d?.status || 'unknown' };
+      return { kobo: Number(d.amount), id: d.id ? String(d.id) : null };
+    },
+    async refund(api, p) {
+      await api.paystack('/refund', { transaction: p.reference, amount: p.refund_amount * 100 });
+    },
+  },
   flutterwave: {
     async start(sql, api, r, back, ref) {
       const { total, shopShare } = totals(r);
@@ -961,7 +1032,7 @@ const ACTIONS = {
   async bankcheck({ sql, api, uid }) {
     const admin = uid && (await asUser(sql, uid, (tx) => one(tx`select public.is_admin() as r`)));
     if (!admin) throw say('Not allowed.');
-    if (!lookupVia(api)) throw say('Add the live Flutterwave key first.');
+    if (!lookupVia(api)) throw say('Add a live Flutterwave or Paystack key first.');
     const shops = await sql`select id, name, slug, status, bank, account_number, account_name, id_name from public.shops
       where status in ('active', 'pending') and account_number ~ '^[0-9]{10}$' and bank <> 'Other bank' order by name`;
     const out = [];
@@ -1005,6 +1076,7 @@ const ACTIONS = {
     const sk = api.get('SHIPBUBBLE_API_KEY');
     const out = {
       flutterwave: { set: !!api.modeOf('flutterwave'), mode: api.modeOf('flutterwave') },
+      paystack: { set: !!api.modeOf('paystack'), mode: api.modeOf('paystack') },
       courier: { set: !!sk, mode: sk ? (sk.startsWith('sb_prod_') ? 'live' : 'test') : null, balance: null },
     };
     if (sk) {
@@ -1018,6 +1090,34 @@ const ACTIONS = {
     return out;
   },
 };
+
+async function paystackHook(req, sql, api) {
+  const raw = await req.text();
+  const key = api.get('PAYSTACK_SECRET_KEY');
+  if (!key || !same(hex(await hmac512(key, raw)), req.headers.get('x-paystack-signature') || ''))
+    return json({ error: 'bad signature' }, 401);
+  let ev;
+  try {
+    ev = JSON.parse(raw);
+  } catch (e) {
+    return json({ ok: true });
+  }
+  const ref = ev?.data?.reference;
+  if (ev?.event === 'charge.success' && typeof ref === 'string' && /^SD[A-Z0-9-]{6,40}$/.test(ref)) {
+    const known = isDebtRef(ref)
+      ? null
+      : (await sql`select provider, status from public.online_payments where reference = ${ref}`)[0];
+    if (isDebtRef(ref) || (known && known.provider === 'paystack' && known.status !== 'paid')) {
+      try {
+        await (isDebtRef(ref) ? confirmDebtPayment(sql, api, ref) : confirmPayment(sql, api, ref));
+      } catch (e) {
+        console.error('paystack hook ' + ref + ': ' + e.message);
+        return json({ error: 'try again' }, 503);
+      }
+    }
+  }
+  return json({ ok: true });
+}
 
 async function gatewayHook(req, sql, api, via) {
   const raw = await req.text();
@@ -1095,6 +1195,7 @@ export async function handle(req, sql, opts = {}) {
   const hook = new URL(req.url).searchParams.get('hook');
   if (hook === 'shipbubble') return shipbubbleHook(req, sql, api);
   if (hook === 'flutterwave') return gatewayHook(req, sql, api, hook);
+  if (hook === 'paystack') return paystackHook(req, sql, api);
 
   let body = {};
   try {
